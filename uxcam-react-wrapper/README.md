@@ -32,6 +32,13 @@ React Native renders every screen inside the same native container, so the nativ
 generic names (`RNSScreen`, `MainActivity`). Register your navigation library once and UXCam tags each
 screen with its route name.
 
+| Navigation | Status |
+|---|---|
+| React Navigation 6 / 7 — native stack, JS stack, tabs, nested navigators, modal routes, nested `NavigationIndependentTree`s, containers swapped on one ref | Supported |
+| Expo Router | Beta |
+| react-native-navigation (Wix) | Beta |
+| No navigation library | Not covered — tag screens with `RNUxcam.tagScreenName(...)` |
+
 **React Navigation**
 ```tsx
 import { NavigationContainer, useNavigationContainerRef } from '@react-navigation/native';
@@ -44,7 +51,7 @@ export default function App() {
 }
 ```
 
-**Expo Router** (in the root `app/_layout.tsx`)
+**Expo Router (beta)** (in the root `app/_layout.tsx`)
 ```tsx
 import { useNavigationContainerRef } from 'expo-router';
 import { useUXCamNavigationTracking } from 'react-native-ux-cam';
@@ -53,7 +60,7 @@ useUXCamNavigationTracking(useNavigationContainerRef(), { nameFormat: 'expo-rout
 ```
 Screens are named by route pattern (`/`, `/settings`, `/product/[id]`), never by real parameter values.
 
-**react-native-navigation (Wix)**, once at startup
+**react-native-navigation (Wix, beta)**, once at startup
 ```js
 import { Navigation } from 'react-native-navigation';
 import RNUxcam from 'react-native-ux-cam';
@@ -63,6 +70,17 @@ RNUxcam.startReactNativeNavigationTracking(Navigation);
 
 **Manual tags always win.** Screens that call `RNUxcam.tagScreenName(...)` keep their manual name,
 including when the user navigates back to them, so you can mix automatic and manual tagging freely.
+
+**Modals and popups** follow the native SDK rule: a modal with a name shows that name, a modal without
+one keeps the screen underneath. Modal routes (`presentation: 'modal' | 'fullScreenModal' |
+'transparentModal' | 'formSheet'`) are named by their route. React Native `<Modal>`, alerts, action
+sheets and bottom sheets keep the screen underneath unless you name them:
+```tsx
+import { useUXCamPopupScreen } from 'react-native-ux-cam';
+
+useUXCamPopupScreen('Promo popup', visible); // restores the screen underneath when it closes
+```
+Outside components: `const close = RNUxcam.tagPopupScreen('Promo popup'); … close();`
 
 Per-screen control through screen options (React Navigation) or `passProps` (Wix):
 ```tsx
