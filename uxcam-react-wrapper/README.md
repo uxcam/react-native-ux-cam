@@ -106,13 +106,15 @@ Options (second argument):
 Options are read when tracking starts. `useUXCamNavigationTracking` restarts tracking only when the ref changes.
 
 **Nested `NavigationIndependentTree`s**: call `useUXCamNavigationTracking` in the component that renders each
-container. The hook knows which tree is nested in which; with `startNavigationTracking`, start the outer
-tracker first. Two independent trees that are mounted at the same time without being nested (for example an
+container. The hook knows which tree is nested in which. `startNavigationTracking` always counts as the
+outermost tree, so use the hook for nested trees; if every tree uses `startNavigationTracking`, start the
+outer tracker first. Two independent trees that are mounted at the same time without being nested (for example an
 overlay container next to the app container) are treated as nested and can hide each other's screens.
 
 Register tracking before calling `startWithConfiguration` (a hook in your root component is enough).
-If UXCam is started earlier, also pass `enableAutomaticScreenNameTagging: false` in the configuration so
-Android does not tag `MainActivity` at session start.
+If UXCam is started earlier, or natively instead of from JavaScript, also turn off
+`enableAutomaticScreenNameTagging` in that configuration so the native SDK does not tag `MainActivity` /
+`RNSScreen` before tracking takes over.
 
 # For testing example app
 ## Setup

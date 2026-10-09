@@ -500,6 +500,22 @@ test('nested tree: the tree rendered first is the host even when its tracker sta
     assert.deepEqual(bridge.tags(), ['Step1', 'Step2', 'Settings', 'Step2']);
 });
 
+test('nested tree: an outer tracker started without an order hosts a hook-ordered nested tree', () => {
+    const clock = fakeClock();
+    const bridge = fakeBridge();
+    const tracking = createTracking(clock, bridge);
+    const outer = fakeNavRef({ state: stack(route('Home'), route('WizardHost', 'H')) });
+    const inner = fakeNavRef({ state: stack(route('Step1')) });
+    tracking.startNavigationTracking(inner, {}, tracking.nextTrackerOrder()); // hook in the nested screen
+    tracking.startNavigationTracking(outer, {}); // UXCam.startNavigationTracking in the root's effect
+    clock.advance(1000);
+    navigate(outer, stack(route('Home'), route('WizardHost', 'H'), route('Settings')));
+    clock.advance(1000);
+    navigate(inner, stack(route('Step1'), route('Step2'))); // in the background
+    clock.advance(1000);
+    assert.deepEqual(bridge.tags(), ['Step1', 'Settings']);
+});
+
 test('nested tree: a restarted host tracker hosts the still-mounted nested tree again', () => {
     const { clock, bridge, tracking, outer, inner, stopOuter } = setupNestedInnerFirst();
     stopOuter();
@@ -537,6 +553,30 @@ test('nested tree: a manual tag is not remembered by a nested tree in the backgr
     navigate(outer, stack(route('Home'), route('WizardHost', 'H'))); // back to the host
     clock.advance(1000);
     assert.deepEqual(bridge.tags(), ['Home', 'Step1', 'Settings', 'Account settings', 'Step1']);
+});
+
+test('nested tree: a nested tree in a swapped-in container is hosted even when it is ready first', () => {
+    const clock = fakeClock();
+    const bridge = fakeBridge();
+    const tracking = createTracking(clock, bridge);
+    const outer = fakeNavRef({ state: stack(route('Login')) });
+    tracking.startNavigationTracking(outer, {}, 1);
+    clock.advance(1000);
+    // Log in: the app container replaces the auth container; the nested tree is ready before it.
+    outer.mountContainer({ ready: false, state: stack(route('Home'), route('WizardHost', 'H')) });
+    const inner = fakeNavRef({ state: stack(route('Step1')) });
+    tracking.startNavigationTracking(inner, {}, 2);
+    clock.advance(1000);
+    outer.ready = true;
+    outer.emit('ready');
+    clock.advance(1000);
+    navigate(outer, stack(route('Home'), route('WizardHost', 'H'), route('Settings')));
+    clock.advance(1000);
+    navigate(inner, stack(route('Step1'), route('Step2'))); // in the background
+    clock.advance(1000);
+    navigate(outer, stack(route('Home'), route('WizardHost', 'H')));
+    clock.advance(1000);
+    assert.deepEqual(bridge.tags(), ['Login', 'Step1', 'Settings', 'Step2']);
 });
 
 test('a container remounted on the same ref keeps being tracked (auth -> app)', () => {
