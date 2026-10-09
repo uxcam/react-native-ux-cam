@@ -11,6 +11,9 @@ logs the screen name it expects at every step.
 | `single` | one navigator with one screen | OnlyScreen |
 | `nonav` | no navigation library, no tracking (baseline) | `unknown` (iOS) / `MainActivity` (Android) |
 
+`TRACKING = false` (or `TRACKING=false scripts/run-scenario.sh …`) runs the same scenario without automatic
+tagging, as a baseline: native SDK class names plus the app's manual tags (user identity suffix `-baseline`).
+
 Occluded screens (overlay, `screens` rule): `ShareSheet`, `Step2` (full); `Promo popup`, `Sheet` (extras).
 
 ## Setup
