@@ -41,17 +41,17 @@ function fakeBridge() {
     };
 }
 
-// Minimal React Navigation container ref. `state` is a navigation state tree.
-function fakeNavRef({ ready = true, state }) {
+// A NavigationContainer: holds the navigation state and emits container events.
+function fakeContainer({ ready = true, state }) {
     const listeners = {};
-    const ref = {
+    const container = {
         state,
         ready,
         optionsByKey: {},
-        isReady: () => ref.ready,
-        getRootState: () => ref.state,
+        isReady: () => container.ready,
+        getRootState: () => container.state,
         getCurrentRoute: () => {
-            let s = ref.state;
+            let s = container.state;
             if (!s) return undefined;
             for (;;) {
                 const r = s.routes[s.index ?? 0];
@@ -60,16 +60,61 @@ function fakeNavRef({ ready = true, state }) {
             }
         },
         getCurrentOptions: () => {
-            const r = ref.getCurrentRoute();
-            return r ? ref.optionsByKey[r.key] || {} : undefined;
+            const r = container.getCurrentRoute();
+            return r ? container.optionsByKey[r.key] || {} : undefined;
         },
         addListener: (type, cb) => {
             (listeners[type] ||= []).push(cb);
-            return () => { listeners[type] = listeners[type].filter(l => l !== cb); };
+            return () => container.removeListener(type, cb);
         },
-        emit: (type) => (listeners[type] || []).forEach(cb => cb({})),
+        removeListener: (type, cb) => { listeners[type] = (listeners[type] || []).filter(l => l !== cb); },
+        emit: (type) => (listeners[type] || []).slice().forEach(cb => cb({})),
         listenerCount: () => Object.values(listeners).reduce((n, l) => n + l.length, 0),
     };
+    return container;
+}
+
+// Same semantics as React Navigation 7's createNavigationContainerRef: listeners added while a container
+// is mounted go straight to that container and are NOT carried over to a container mounted later.
+function fakeNavRef({ ready = true, state }) {
+    const stored = {};
+    let current = null;
+    const containers = [];
+    const ref = {
+        get current() { return current; },
+        set current(value) {
+            current = value;
+            if (value != null) Object.entries(stored).forEach(([t, cbs]) => cbs.forEach(cb => value.addListener(t, cb)));
+        },
+        isReady: () => (current ? current.isReady() : false),
+        getRootState: () => current && current.getRootState(),
+        getCurrentRoute: () => current && current.getCurrentRoute(),
+        getCurrentOptions: () => current && current.getCurrentOptions(),
+        addListener: (type, cb) => {
+            if (current) return current.addListener(type, cb);
+            (stored[type] ||= []).push(cb);
+            return () => { stored[type] = stored[type].filter(l => l !== cb); };
+        },
+        // Test helpers
+        get state() { return current.state; },
+        set state(v) { current.state = v; },
+        get ready() { return current.ready; },
+        set ready(v) { current.ready = v; },
+        get optionsByKey() { return current.optionsByKey; },
+        emit: (type) => current && current.emit(type),
+        mountContainer(options) { // unmount the current container and mount a new one on the same ref
+            ref.current = null;
+            const c = fakeContainer(options);
+            containers.push(c);
+            ref.current = c;
+            return c;
+        },
+        listenerCount: () => containers.reduce((n, c) => n + c.listenerCount(), 0)
+            + Object.values(stored).reduce((n, l) => n + l.length, 0),
+    };
+    const first = fakeContainer({ ready, state });
+    containers.push(first);
+    ref.current = first;
     return ref;
 }
 
@@ -342,6 +387,124 @@ test("a new screen's early manual tag is not attributed to the previous screen",
     assert.deepEqual(bridge.tags(), ['Home', 'Product Details', 'Home']);
 });
 
+// ---- nested independent navigation trees ---------------------------------
+
+function setupNested() {
+    const clock = fakeClock();
+    const bridge = fakeBridge();
+    const tracking = createScreenTracking({ bridge, now: clock.now, setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout, log: () => {} });
+    const outer = fakeNavRef({ state: stack(route('Home')) });
+    tracking.startNavigationTracking(outer, {});
+    clock.advance(1000);
+    // The outer navigator focuses the host screen; the inner tree mounts inside it (child effects first).
+    outer.state = stack(route('Home'), route('WizardHost', 'H'));
+    const inner = fakeNavRef({ state: stack(route('Step1')) });
+    const stopInner = tracking.startNavigationTracking(inner, {});
+    outer.emit('state');
+    clock.advance(1000);
+    return { clock, bridge, tracking, outer, inner, stopInner };
+}
+
+test('nested tree: the inner screen is tagged instead of the host route', () => {
+    const { bridge } = setupNested();
+    assert.deepEqual(bridge.tags(), ['Home', 'Step1']);
+});
+
+test('nested tree: inner navigation is tagged while the host is focused', () => {
+    const { clock, bridge, inner } = setupNested();
+    navigate(inner, stack(route('Step1'), route('Step2')));
+    clock.advance(1000);
+    assert.deepEqual(bridge.tags(), ['Home', 'Step1', 'Step2']);
+});
+
+test('nested tree: leaving the host tags the outer route; background inner navigation is ignored', () => {
+    const { clock, bridge, outer, inner } = setupNested();
+    navigate(outer, stack(route('Home'), route('WizardHost', 'H'), route('Settings')));
+    clock.advance(1000);
+    navigate(inner, stack(route('Step1'), route('Step2'))); // still mounted, not visible
+    clock.advance(1000);
+    assert.deepEqual(bridge.tags(), ['Home', 'Step1', 'Settings']);
+});
+
+test('nested tree: returning to the host tags the inner current screen', () => {
+    const { clock, bridge, outer, inner } = setupNested();
+    navigate(inner, stack(route('Step1'), route('Step2')));
+    clock.advance(1000);
+    navigate(outer, stack(route('Home'), route('WizardHost', 'H'), route('Settings')));
+    clock.advance(1000);
+    navigate(outer, stack(route('Home'), route('WizardHost', 'H'))); // back to the host
+    clock.advance(1000);
+    assert.deepEqual(bridge.tags(), ['Home', 'Step1', 'Step2', 'Settings', 'Step2']);
+});
+
+test('nested tree: after the inner tree unmounts the host route is tagged normally', () => {
+    const { clock, bridge, outer, stopInner } = setupNested();
+    navigate(outer, stack(route('Home'))); // pop the host
+    clock.advance(1000);
+    stopInner();
+    navigate(outer, stack(route('Home'), route('WizardHost', 'H'))); // same host route, no inner tree now
+    clock.advance(1000);
+    assert.deepEqual(bridge.tags(), ['Home', 'Step1', 'Home', 'WizardHost']);
+});
+
+test('nested tree: a host container that unmounted does not block the nested tree', () => {
+    const { clock, bridge, outer, inner } = setupNested();
+    outer.ready = false; // the host container is gone, its tracker is still registered
+    navigate(inner, stack(route('Step1'), route('Step2')));
+    clock.advance(1000);
+    assert.deepEqual(bridge.tags(), ['Home', 'Step1', 'Step2']);
+});
+
+test('nested tree: a stopped host tracker does not gate the nested tree', () => {
+    const clock = fakeClock();
+    const bridge = fakeBridge();
+    const tracking = createScreenTracking({ bridge, now: clock.now, setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout, log: () => {} });
+    const outer = fakeNavRef({ state: stack(route('Home')) });
+    const stopOuter = tracking.startNavigationTracking(outer, {});
+    clock.advance(1000);
+    outer.state = stack(route('Home'), route('WizardHost', 'H'));
+    const inner = fakeNavRef({ state: stack(route('Step1')) });
+    tracking.startNavigationTracking(inner, {});
+    outer.emit('state');
+    clock.advance(1000);
+    stopOuter();
+    outer.state = stack(route('Home')); // outer ref still answers, but nobody tracks it
+    navigate(inner, stack(route('Step1'), route('Step2')));
+    clock.advance(1000);
+    assert.deepEqual(bridge.tags(), ['Home', 'Step1', 'Step2']);
+});
+
+test('a container remounted on the same ref keeps being tracked (auth -> app)', () => {
+    const { clock, bridge, ref } = setup(stack(route('Login')));
+    clock.advance(1000);
+    const app = ref.mountContainer({ ready: false, state: undefined });
+    app.state = stack(route('Tabs', 't', stack(route('Feed'))));
+    app.ready = true;
+    app.emit('ready');
+    clock.advance(1000);
+    navigate(ref, stack(route('Tabs', 't', stack(route('Feed'), route('Article')))));
+    clock.advance(1000);
+    assert.deepEqual(bridge.tags(), ['Login', 'Feed', 'Article']);
+});
+
+test('works with a plain useRef-style ref object', () => {
+    const clock = fakeClock();
+    const bridge = fakeBridge();
+    const tracking = createScreenTracking({ bridge, now: clock.now, setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout, log: () => {} });
+    const plainRef = { current: null };
+    const stop = tracking.startNavigationTracking(plainRef, {});
+    const c = fakeContainer({ state: stack(route('Home')) });
+    plainRef.current = c; // React attaches the container
+    clock.advance(1000);
+    c.state = stack(route('Home'), route('Details'));
+    c.emit('state');
+    clock.advance(1000);
+    assert.deepEqual(bridge.tags(), ['Home', 'Details']);
+    stop();
+    assert.equal(c.listenerCount(), 0);
+    assert.deepEqual(Object.getOwnPropertyDescriptor(plainRef, 'current').value, c); // restored as data
+});
+
 // ---- native auto-tagging -------------------------------------------------
 
 test('tracking before start disables native auto-tagging through the start config only', () => {
@@ -388,7 +551,7 @@ test('stop removes listeners and pending tags', () => {
 
 test('a throwing ref never throws into the app', () => {
     const { clock, bridge, ref } = setup();
-    ref.getCurrentRoute = () => { throw new Error('boom'); };
+    ref.current.getCurrentRoute = () => { throw new Error('boom'); };
     assert.doesNotThrow(() => { ref.emit('state'); clock.advance(300); });
     assert.deepEqual(bridge.tags(), []);
 });

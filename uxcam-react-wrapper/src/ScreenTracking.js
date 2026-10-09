@@ -48,6 +48,45 @@ export function expoRouterScreenName(rootState) {
     return '/' + segments.join('/');
 }
 
+// Calls `onChange` whenever React attaches or detaches a container on `ref.current`, and returns a
+// function that restores the original property. React Navigation's container ref only re-attaches
+// listeners that were added while no container was mounted, so a tracker that subscribes after mount
+// would silently lose its listeners when the container remounts (for example an auth container
+// replaced by the app container on the same ref). Works for createNavigationContainerRef (accessor)
+// and plain React refs (data property).
+function observeRefCurrent(ref, onChange) {
+    const descriptor = Object.getOwnPropertyDescriptor(ref, 'current');
+    if (!descriptor || !descriptor.configurable) return () => {};
+    if (descriptor.get || descriptor.set) {
+        Object.defineProperty(ref, 'current', {
+            configurable: true,
+            enumerable: descriptor.enumerable,
+            get: descriptor.get,
+            set(value) {
+                if (descriptor.set) descriptor.set.call(this, value);
+                onChange(value);
+            },
+        });
+        return () => Object.defineProperty(ref, 'current', descriptor);
+    }
+    let value = descriptor.value;
+    Object.defineProperty(ref, 'current', {
+        configurable: true,
+        enumerable: descriptor.enumerable,
+        get: () => value,
+        set(next) {
+            value = next;
+            onChange(next);
+        },
+    });
+    return () => Object.defineProperty(ref, 'current', {
+        configurable: true,
+        enumerable: descriptor.enumerable,
+        writable: descriptor.writable !== false,
+        value,
+    });
+}
+
 function nonEmptyString(value) {
     return typeof value === 'string' && value.trim().length > 0 ? value : null;
 }
@@ -65,6 +104,8 @@ export function createScreenTracking({
     let disableNativeAutoTagging = false;
     let started = false;
     const committers = new Set();
+    // React Navigation trees, for nested NavigationIndependentTree support (see startNavigationTracking).
+    const trees = new Set();
 
     function safely(fn) {
         return (...args) => {
@@ -112,7 +153,7 @@ export function createScreenTracking({
     // Manual tags are attributed to a screen key: the focused route at the time of the call when
     // `getCurrentKey` can tell (React Navigation), otherwise by time — a manual tag inside the
     // navigation's window belongs to the new screen (Wix, or before the container is ready).
-    function createCommitter({ settleDelayMs, manualLookbackMs, getCurrentKey }) {
+    function createCommitter({ settleDelayMs, manualLookbackMs, getCurrentKey, gate }) {
         let pendingTimer = null;
         let reassertTimer = null;
         let currentKey = null;
@@ -123,6 +164,12 @@ export function createScreenTracking({
 
         const commit = safely((key, resolveName, navigationTime) => {
             pendingTimer = null;
+            const decision = gate ? gate(key) : 'commit';
+            if (decision === 'skip') return;
+            if (decision === 'delegated') {
+                lastSettledAt = now();
+                return;
+            }
             const windowStart = Math.max(lastSettledAt, navigationTime - manualLookbackMs);
             lastSettledAt = now();
 
@@ -169,6 +216,11 @@ export function createScreenTracking({
                 if (pendingTimer != null) cancel(pendingTimer);
                 pendingTimer = schedule(() => commit(key, resolveName, navigationTime), settleDelayMs);
             },
+            commitNow(key, resolveName) {
+                currentKey = key;
+                if (pendingTimer != null) cancel(pendingTimer);
+                commit(key, resolveName, now());
+            },
             stop() {
                 if (pendingTimer != null) cancel(pendingTimer);
                 if (reassertTimer != null) cancel(reassertTimer);
@@ -197,57 +249,121 @@ export function createScreenTracking({
      * (`useNavigationContainerRef()` / `createNavigationContainerRef()`). Returns a stop function.
      */
     function startNavigationTracking(navigationRef, options = {}) {
-        if (!navigationRef || typeof navigationRef.addListener !== 'function') {
+        // Accepts a ref ({ current }) or a mounted container itself.
+        const isRef = navigationRef != null && typeof navigationRef === 'object' && 'current' in navigationRef;
+        if (!navigationRef || (!isRef && typeof navigationRef.addListener !== 'function')) {
             log('startNavigationTracking: expected a NavigationContainer ref');
             return () => {};
         }
+        const container = () => (isRef ? navigationRef.current : navigationRef);
+        const isReady = () => {
+            const c = container();
+            return c != null && (typeof c.isReady !== 'function' || c.isReady());
+        };
+
+        const getCurrentKey = () => {
+            if (!isReady()) return null;
+            const route = container().getCurrentRoute();
+            return route ? route.key : null;
+        };
+
+        // Nested trees (a NavigationIndependentTree inside a screen): when this tree first becomes
+        // ready, every other ready tree's focused route is taken as this tree's host. Focusing a host
+        // route tags the nested tree's current screen instead of the host, and nested navigation is
+        // only tagged while its host is focused. Unmounted (not ready) parents are ignored, so
+        // swapping top-level containers is unaffected.
+        const tree = { getCurrentKey, hosts: null, retagCurrent: null };
+        const gate = (key) => {
+            if (tree.hosts) {
+                for (const [parent, hostKey] of tree.hosts) {
+                    if (!trees.has(parent)) continue;
+                    const parentKey = parent.getCurrentKey();
+                    if (parentKey != null && parentKey !== hostKey) return 'skip';
+                }
+            }
+            for (const child of trees) {
+                if (child !== tree && child.hosts && child.hosts.get(tree) === key) {
+                    child.retagCurrent();
+                    return 'delegated';
+                }
+            }
+            return 'commit';
+        };
 
         const committer = createCommitter({
             settleDelayMs: options.settleDelayMs != null ? options.settleDelayMs : DEFAULT_SETTLE_DELAY_MS,
             manualLookbackMs: REACT_NAVIGATION_MANUAL_LOOKBACK_MS,
-            getCurrentKey: () => {
-                if (typeof navigationRef.isReady === 'function' && !navigationRef.isReady()) return null;
-                const route = navigationRef.getCurrentRoute();
-                return route ? route.key : null;
-            },
+            getCurrentKey,
+            gate,
         });
         let currentKey = null;
         let stopped = false;
 
         const resolveName = (route) => {
-            const screenOptions = typeof navigationRef.getCurrentOptions === 'function'
-                ? navigationRef.getCurrentOptions() || {}
+            if (!isReady()) return null;
+            const nav = container();
+            const screenOptions = typeof nav.getCurrentOptions === 'function'
+                ? nav.getCurrentOptions() || {}
                 : {};
-            const current = navigationRef.getCurrentRoute();
+            const current = nav.getCurrentRoute();
             // The focused route can change between scheduling and committing.
             if (!current || current.key !== route.key) return null;
             const routeForResolver = options.nameFormat === 'expo-router'
-                ? { ...current, name: expoRouterScreenName(navigationRef.getRootState()) }
+                ? { ...current, name: expoRouterScreenName(nav.getRootState()) }
                 : current;
             return resolveWith(options, routeForResolver, screenOptions.uxcamScreenName, screenOptions.uxcamIgnore === true);
         };
 
         const handleFocusChange = safely(() => {
             if (stopped) return;
-            if (typeof navigationRef.isReady === 'function' && !navigationRef.isReady()) return;
-            const route = navigationRef.getCurrentRoute();
-            if (!route || route.key === currentKey) return;
+            if (!isReady()) return;
+            const route = container().getCurrentRoute();
+            if (!route) return;
+            if (!tree.hosts) {
+                tree.hosts = new Map();
+                trees.forEach(other => {
+                    const hostKey = other !== tree ? safely(other.getCurrentKey)() : null;
+                    if (hostKey != null) tree.hosts.set(other, hostKey);
+                });
+            }
+            if (route.key === currentKey) return;
             currentKey = route.key;
             committer.onNavigation(route.key, () => resolveName(route));
         });
 
+        tree.retagCurrent = safely(() => {
+            if (!isReady()) return;
+            const route = container().getCurrentRoute();
+            if (!route) return;
+            currentKey = route.key;
+            committer.commitNow(route.key, () => resolveName(route));
+        });
+        trees.add(tree);
+
         activate(options);
-        const unsubscribers = [
-            navigationRef.addListener('ready', handleFocusChange),
-            navigationRef.addListener('state', handleFocusChange),
-        ];
-        handleFocusChange();
+
+        // Subscribe to the mounted container directly and re-subscribe whenever a new one is attached.
+        let containerUnsubscribers = [];
+        const attachContainer = safely((value) => {
+            containerUnsubscribers.forEach(unsubscribe => safely(() => typeof unsubscribe === 'function' && unsubscribe())());
+            containerUnsubscribers = [];
+            if (stopped || value == null || typeof value.addListener !== 'function') return;
+            containerUnsubscribers = [
+                value.addListener('ready', handleFocusChange),
+                value.addListener('state', handleFocusChange),
+            ];
+            handleFocusChange();
+        });
+        const restoreRef = isRef ? observeRefCurrent(navigationRef, attachContainer) : () => {};
+        attachContainer(container());
 
         return () => {
             if (stopped) return;
             stopped = true;
+            trees.delete(tree);
             committer.stop();
-            unsubscribers.forEach(unsubscribe => safely(() => typeof unsubscribe === 'function' && unsubscribe())());
+            safely(restoreRef)();
+            attachContainer(null);
             activeTrackers -= 1;
             if (activeTrackers === 0) disableNativeAutoTagging = false;
         };
