@@ -34,6 +34,9 @@
         "ios",
         "src"
     ],
+    "scripts": {
+        "test": "node --test test/screenTracking.test.mjs"
+    },
     "dependencies": {
         "@babel/runtime": "^7.20.0"
     },

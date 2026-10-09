@@ -1,9 +1,12 @@
 import { Platform, NativeModules, findNodeHandle, NativeEventEmitter } from 'react-native'
+import { createScreenTracking } from './ScreenTracking';
 
 const isTurboModuleEnabled = global.__turboModuleProxy != null;
 const UXCamBridge = isTurboModuleEnabled ? require("./NativeRNUxcam").default : NativeModules.RNUxcam;
 
 const RNUxcam_VerifyEvent_Name = 'UXCam_Verification_Event';
+
+const screenTracking = createScreenTracking({ bridge: UXCamBridge });
 
 // Capture the platform we are running on
 const platform = Platform.OS;
@@ -22,7 +25,7 @@ function occludeView(sensitiveView, hideGestures) {
 export default class UXCam {
     
     static startWithConfiguration(configuration) {
-        UXCamBridge.startWithConfiguration(configuration);
+        UXCamBridge.startWithConfiguration(screenTracking.prepareStartConfiguration(configuration));
     }
 
     static startWithKey(userAppKey) {
@@ -262,7 +265,32 @@ export default class UXCam {
         @parameter screenName Name to apply to the current screen in the session video
     */
     static tagScreenName(screenName) {
+        screenTracking.recordManualTag(screenName);
         UXCamBridge.tagScreenName(screenName);
+    }
+
+    /**
+        Automatically tag screens from a React Navigation (or Expo Router) NavigationContainer ref.
+        Screens tagged manually with `tagScreenName` keep their manual name.
+        Turns off native automatic screen name tagging unless `options.disableNativeAutoTagging` is false.
+
+        @parameter navigationRef Ref from `useNavigationContainerRef()` / `createNavigationContainerRef()`
+        @parameter options Optional `{ nameFormat, screenNameResolver, settleDelayMs, disableNativeAutoTagging }`
+        @returns A function that stops tracking
+    */
+    static startNavigationTracking(navigationRef, options) {
+        return screenTracking.startNavigationTracking(navigationRef, options);
+    }
+
+    /**
+        Automatically tag screens from Wix react-native-navigation `componentDidAppear` events.
+
+        @parameter Navigation The `Navigation` object from 'react-native-navigation'
+        @parameter options Optional `{ screenNameResolver, settleDelayMs, disableNativeAutoTagging }`
+        @returns A function that stops tracking
+    */
+    static startReactNativeNavigationTracking(Navigation, options) {
+        return screenTracking.startReactNativeNavigationTracking(Navigation, options);
     }
 
     /**

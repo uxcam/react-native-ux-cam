@@ -1,6 +1,10 @@
 import React from 'react';
 import {Provider} from 'react-redux';
-import {NavigationContainer} from '@react-navigation/native';
+import {
+  NavigationContainer,
+  useNavigationContainerRef,
+} from '@react-navigation/native';
+import {useUXCamNavigationTracking} from 'react-native-ux-cam';
 import Toast from 'react-native-toast-message';
 
 import {store} from './src/store/store';
@@ -8,9 +12,13 @@ import AppContainer from './src/containers/AppContainer';
 import {toastConfig} from './src/utils/toastConfig';
 
 const App: React.FC = () => {
+  const navigationRef = useNavigationContainerRef();
+  // Automatic screen tagging; screens that call RNUxcam.tagScreenName keep their manual name.
+  useUXCamNavigationTracking(navigationRef);
+
   return (
     <Provider store={store}>
-      <NavigationContainer>
+      <NavigationContainer ref={navigationRef}>
         <AppContainer />
       </NavigationContainer>
       <Toast config={toastConfig} />
