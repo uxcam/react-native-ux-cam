@@ -91,6 +91,8 @@ const hidden: UXCamScreenOptions = { uxcamIgnore: true };              // don't 
 
 <Stack.Screen name="CheckoutStep1" component={Checkout} options={{ title: 'Checkout', ...checkout }} />
 ```
+In TypeScript, spread the UXCam keys into `options` as above: React Navigation's option types are closed,
+so writing `uxcamScreenName` directly in the `options` literal is an excess-property error.
 
 Options (second argument):
 
@@ -99,7 +101,14 @@ Options (second argument):
 | `nameFormat` | `'route-name'` | `'expo-router'` for route-pattern names |
 | `screenNameResolver(route)` | — | return a name to rename, `null` to skip, `undefined` for the default |
 | `settleDelayMs` | `0` | extra delay before tagging. Keep `0` if you use screen-based occlusion: until the tag lands, the new screen is recorded under the previous name |
-| `disableNativeAutoTagging` | `true` | turn off native class-name tagging while tracking is active |
+| `disableNativeAutoTagging` | `true` | turn off native class-name tagging when tracking starts (overrides `enableAutomaticScreenNameTagging`; not turned back on when tracking stops) |
+
+Options are read when tracking starts. `useUXCamNavigationTracking` restarts tracking only when the ref changes.
+
+**Nested `NavigationIndependentTree`s**: call `useUXCamNavigationTracking` in the component that renders each
+container. The hook knows which tree is nested in which; with `startNavigationTracking`, start the outer
+tracker first. Two independent trees that are mounted at the same time without being nested (for example an
+overlay container next to the app container) are treated as nested and can hide each other's screens.
 
 Register tracking before calling `startWithConfiguration` (a hook in your root component is enough).
 If UXCam is started earlier, also pass `enableAutomaticScreenNameTagging: false` in the configuration so

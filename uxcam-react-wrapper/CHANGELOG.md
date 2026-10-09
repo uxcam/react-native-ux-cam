@@ -5,7 +5,7 @@
 
 Version | Changes
 ------- | ---------- 
-6.0.26  | Automatic screen tagging: `useUXCamNavigationTracking` / `startNavigationTracking` for React Navigation (Expo Router and react-native-navigation via `startReactNativeNavigationTracking` in beta). Manual `tagScreenName` calls always take precedence. Popup tagging with `useUXCamPopupScreen` / `tagPopupScreen`. `Occlusion` type declares `screens` and `excludeMentionedScreens`.
+6.0.26  | Automatic screen tagging for React Navigation with `useUXCamNavigationTracking` / `startNavigationTracking`. <br/> Beta: Expo Router (`nameFormat: 'expo-router'`) and react-native-navigation (`startReactNativeNavigationTracking`). <br/> Manual `tagScreenName` calls always take precedence. <br/> Popup tagging with `useUXCamPopupScreen` / `tagPopupScreen`. <br/> While tracking is registered, native automatic screen name tagging is turned off (overrides `enableAutomaticScreenNameTagging`; pass `disableNativeAutoTagging: false` to keep it). <br/> New native method `setAutomaticScreenNameTagging`: rebuild the app, an over-the-air JS update is not enough. <br/> `Occlusion` type declares `screens` and `excludeMentionedScreens`.
 6.0.25  | Updated iOS SDK to 3.11.1 and Android SDK to 3.11.2
 6.0.24  | Updated Android SDK to 3.11.0 <br/> Fixed Improved WebView Capture mapping on Android.
 6.0.23  | Updated iOS SDK to 3.11.0 and Android to 3.10.10

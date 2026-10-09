@@ -28,9 +28,15 @@ export interface UXCamNavigationTrackingOptions {
      * screen is recorded under the previous name, so screen-based occlusion does not cover it yet.
      */
     settleDelayMs?: number;
-    /** Turn off native class-name screen tagging while tracking is active. Default `true`. */
+    /**
+     * Turn off native class-name screen tagging when tracking starts. Default `true`. Overrides
+     * `enableAutomaticScreenNameTagging` in the start configuration; not turned back on when tracking stops.
+     */
     disableNativeAutoTagging?: boolean;
 }
+
+/** Options for react-native-navigation (Wix) tracking. */
+export type UXCamReactNativeNavigationTrackingOptions = Omit<UXCamNavigationTrackingOptions, 'nameFormat'>;
 
 /**
  * Screen options read by the tracker. Add them to a screen's `options` (React Navigation) or
@@ -46,6 +52,7 @@ export interface UXCamScreenOptions {
 /**
  * Automatically tags screens from a React Navigation / Expo Router NavigationContainer ref.
  * Screens tagged manually with `UXCam.tagScreenName` keep their manual name.
+ * Options are read when tracking starts; tracking restarts only when `navigationRef` changes.
  */
 export function useUXCamNavigationTracking(navigationRef: any, options?: UXCamNavigationTrackingOptions): void;
 
@@ -355,7 +362,7 @@ export default class UXCam {
      * @parameter Navigation The `Navigation` object from 'react-native-navigation'
      * @returns A function that stops tracking
      */
-    static startReactNativeNavigationTracking: (Navigation: any, options?: UXCamNavigationTrackingOptions) => () => void;
+    static startReactNativeNavigationTracking: (Navigation: any, options?: UXCamReactNativeNavigationTrackingOptions) => () => void;
 
     /**
      * Tag a popup that is not a navigation screen while it is visible.

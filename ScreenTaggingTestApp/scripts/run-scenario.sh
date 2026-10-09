@@ -5,7 +5,7 @@
 #   UXCAM_APP_KEY=<key> IOS_UDID=<booted simulator udid> scripts/run-scenario.sh <full|extras|single|nonav> [out-dir]
 #
 # Prerequisites: app built and installed on both (see README.md), Metro running from this folder,
-# `adb reverse tcp:8081 tcp:8081`. The key is written into App.tsx only for the run and removed after.
+# `adb reverse tcp:8081 tcp:8081`. The key and mode are written into App.tsx only for the run and reset after.
 set -u
 MODE=$1
 OUT=${2:-/tmp/screen-tagging-runs}/$MODE
@@ -14,7 +14,7 @@ HERE=$(cd "$(dirname "$0")/.." && pwd); APP=$HERE/App.tsx
 case $MODE in full) STEPS=18;; extras) STEPS=12;; *) STEPS=2;; esac
 IOS_BUNDLE=org.reactjs.native.example.ScreenTaggingTestApp; ANDROID_PKG=com.screentaggingtestapp
 rm -rf "$OUT"; mkdir -p "$OUT/ios" "$OUT/android"
-cleanup() { sed -i '' -E "s/^export const APP_KEY = '[^']*';/export const APP_KEY = '';/" "$APP"; }
+cleanup() { sed -i '' -E "s/^export const APP_KEY = '[^']*';/export const APP_KEY = '';/; s/^export const MODE: Mode = '[a-z]+';/export const MODE: Mode = 'full';/" "$APP"; }
 trap cleanup EXIT
 sed -i '' -E "s/^export const MODE: Mode = '[a-z]+';/export const MODE: Mode = '$MODE';/; s/^export const APP_KEY = '[^']*';/export const APP_KEY = '$UXCAM_APP_KEY';/" "$APP"
 for _ in $(seq 1 30); do curl -s "http://localhost:8081/index.bundle?platform=ios&dev=true&minify=false" | grep -q "MODE = '$MODE'" && break; sleep 2; done
