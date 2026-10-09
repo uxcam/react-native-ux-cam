@@ -2,22 +2,25 @@
 # Runs one hands-free scenario of ScreenTaggingTestApp on an iOS simulator and an Android emulator,
 # capturing screenshots and UXCam tag logs.
 #
-#   UXCAM_APP_KEY=<key> IOS_UDID=<booted simulator udid> scripts/run-scenario.sh <full|extras|single|nonav> [out-dir]
+#   UXCAM_APP_KEY=<key> IOS_UDID=<booted simulator udid> [TRACKING=false] scripts/run-scenario.sh <full|extras|single|nonav> [out-dir]
+#
+# TRACKING=false runs the same scenario without automatic tagging (baseline, user identity suffix -baseline).
 #
 # Prerequisites: app built and installed on both (see README.md), Metro running from this folder,
 # `adb reverse tcp:8081 tcp:8081`. The key and mode are written into App.tsx only for the run and reset after.
 set -u
 MODE=$1
-OUT=${2:-/tmp/screen-tagging-runs}/$MODE
+TRACKING=${TRACKING:-true}
+OUT=${2:-/tmp/screen-tagging-runs}/$MODE$([ "$TRACKING" = true ] || echo -baseline)
 : "${UXCAM_APP_KEY:?set UXCAM_APP_KEY}"; : "${IOS_UDID:?set IOS_UDID}"
 HERE=$(cd "$(dirname "$0")/.." && pwd); APP=$HERE/App.tsx
 case $MODE in full) STEPS=18;; extras) STEPS=12;; *) STEPS=2;; esac
 IOS_BUNDLE=org.reactjs.native.example.ScreenTaggingTestApp; ANDROID_PKG=com.screentaggingtestapp
 rm -rf "$OUT"; mkdir -p "$OUT/ios" "$OUT/android"
-cleanup() { sed -i '' -E "s/^export const APP_KEY = '[^']*';/export const APP_KEY = '';/; s/^export const MODE: Mode = '[a-z]+';/export const MODE: Mode = 'full';/" "$APP"; }
+cleanup() { sed -i '' -E "s/^export const APP_KEY = '[^']*';/export const APP_KEY = '';/; s/^export const MODE: Mode = '[a-z]+';/export const MODE: Mode = 'full';/; s/^export const TRACKING = [a-z]+;/export const TRACKING = true;/" "$APP"; }
 trap cleanup EXIT
-sed -i '' -E "s/^export const MODE: Mode = '[a-z]+';/export const MODE: Mode = '$MODE';/; s/^export const APP_KEY = '[^']*';/export const APP_KEY = '$UXCAM_APP_KEY';/" "$APP"
-for _ in $(seq 1 30); do curl -s "http://localhost:8081/index.bundle?platform=ios&dev=true&minify=false" | grep -q "MODE = '$MODE'" && break; sleep 2; done
+sed -i '' -E "s/^export const MODE: Mode = '[a-z]+';/export const MODE: Mode = '$MODE';/; s/^export const APP_KEY = '[^']*';/export const APP_KEY = '$UXCAM_APP_KEY';/; s/^export const TRACKING = [a-z]+;/export const TRACKING = $TRACKING;/" "$APP"
+for _ in $(seq 1 30); do curl -s "http://localhost:8081/index.bundle?platform=ios&dev=true&minify=false" | grep -q "MODE = '$MODE'" && curl -s "http://localhost:8081/index.bundle?platform=ios&dev=true&minify=false" | grep -q "TRACKING = $TRACKING" && break; sleep 2; done
 DUR=$(( (STEPS + 1) * 5 + 8 ))
 
 # iOS: screenshot 2.5 s after each step, anchored on the first UXCam tag (JS logs don't reach os_log).

@@ -30,6 +30,9 @@ export const APP_KEY = '';
 // navigation library at all.
 type Mode = 'full' | 'extras' | 'single' | 'nonav';
 export const MODE: Mode = 'full';
+// false: baseline run without automatic tagging (native SDK class names, manual tags only).
+export const TRACKING = true;
+const useNavigationTracking: typeof useUXCamNavigationTracking = TRACKING ? useUXCamNavigationTracking : () => {};
 const STEP_MS = 5000;
 
 const rootRef = createNavigationContainerRef<any>();
@@ -106,7 +109,7 @@ function JsTab() {
 
 function WizardHost() {
   // A second, independent NavigationContainer inside a screen, tracked with its own ref.
-  useUXCamNavigationTracking(wizardRef);
+  useNavigationTracking(wizardRef);
   return (
     <NavigationIndependentTree>
       <NavigationContainer ref={wizardRef}>
@@ -168,7 +171,8 @@ function runScenario({steps, occludedScreens, ref = rootRef}: Scenario, setLogge
     enableIntegrationLogging: true,
     occlusions: occludedScreens.length ? [occlusion] : [],
   });
-  RNUxcam.setUserIdentity(MODE === 'full' ? 'screen-tagging-new-arch-test' : `screen-tagging-${MODE}`);
+  const identity = MODE === 'full' ? 'screen-tagging-new-arch-test' : `screen-tagging-${MODE}`;
+  RNUxcam.setUserIdentity(TRACKING ? identity : `${identity}-baseline`);
 
   const timers = steps.map(([label, expected, run], i) =>
     setTimeout(() => {
@@ -193,7 +197,7 @@ function FullApp() {
 
   // One ref shared by two separate containers (keyed so React remounts them): tracking follows the
   // swap from the auth container to the app container.
-  useUXCamNavigationTracking(rootRef);
+  useNavigationTracking(rootRef);
   useEffect(
     () => (APP_KEY ? runScenario({steps: STEPS, occludedScreens: ['ShareSheet', 'Step2']}, setLoggedIn) : undefined),
     [],
@@ -282,7 +286,7 @@ const EXTRA_STEPS: Step[] = [
 ];
 
 function ExtrasApp() {
-  useUXCamNavigationTracking(rootRef);
+  useNavigationTracking(rootRef);
   useEffect(
     () => (APP_KEY ? runScenario({steps: EXTRA_STEPS, occludedScreens: ['Promo popup', 'Sheet']}) : undefined),
     [],
@@ -310,7 +314,7 @@ const SingleStack = createNativeStackNavigator();
 const OnlyScreen = () => <Screen title="Only screen (single-screen app)" color="#ccfbf1" />;
 
 function SingleApp() {
-  useUXCamNavigationTracking(rootRef);
+  useNavigationTracking(rootRef);
   useEffect(() => (APP_KEY ? runScenario({steps: [], occludedScreens: []}) : undefined), []);
   return (
     <NavigationContainer ref={rootRef}>
