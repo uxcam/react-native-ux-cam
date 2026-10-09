@@ -22,6 +22,13 @@ function ensureSessionListener() {
     }
 }
 
+// Used by useUXCamNavigationTracking; not part of the public API.
+export const nextTrackerOrder = screenTracking.nextTrackerOrder;
+export function startOrderedNavigationTracking(navigationRef, options, order) {
+    ensureSessionListener();
+    return screenTracking.startNavigationTracking(navigationRef, options, order);
+}
+
 // Capture the platform we are running on
 const platform = Platform.OS;
 const platformIOS = platform === "ios" ? true : false;
@@ -293,8 +300,7 @@ export default class UXCam {
         @returns A function that stops tracking
     */
     static startNavigationTracking(navigationRef, options) {
-        ensureSessionListener();
-        return screenTracking.startNavigationTracking(navigationRef, options);
+        return startOrderedNavigationTracking(navigationRef, options);
     }
 
     /**

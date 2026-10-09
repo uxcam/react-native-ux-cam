@@ -1,5 +1,5 @@
-import { useEffect, useRef } from 'react';
-import UXCam from './UXCam';
+import { useEffect, useState } from 'react';
+import UXCam, { nextTrackerOrder, startOrderedNavigationTracking } from './UXCam';
 
 /**
  * Automatically tags screens from a React Navigation (or Expo Router) NavigationContainer ref.
@@ -10,13 +10,12 @@ import UXCam from './UXCam';
  *   return <NavigationContainer ref={navigationRef}>…</NavigationContainer>;
  */
 export function useUXCamNavigationTracking(navigationRef, options) {
-    // Options are read once per ref so inline objects and resolvers don't restart tracking every render.
-    const optionsRef = useRef(options);
-    optionsRef.current = options;
-
-    useEffect(() => {
-        return UXCam.startNavigationTracking(navigationRef, optionsRef.current);
-    }, [navigationRef]);
+    // Taken at first render, where parents render before children: a nested tree's tracker is ordered
+    // after its host's even though React runs the nested tree's effect first.
+    const [order] = useState(nextTrackerOrder);
+    // Options are read when tracking starts (once per ref), so inline objects and resolvers don't
+    // restart tracking on every render.
+    useEffect(() => startOrderedNavigationTracking(navigationRef, options, order), [navigationRef, order]);
 }
 
 /**
