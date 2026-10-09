@@ -9,7 +9,8 @@
 const DEFAULT_SETTLE_DELAY_MS = 300;
 const WIX_SETTLE_DELAY_MS = 50;
 
-// How far before a navigation event a manual tag still counts as belonging to the new screen.
+// How far before a navigation event a manual tag that could not be attributed to a route key still
+// counts as belonging to the new screen.
 // React Navigation: the screen's own effects run just before the container emits `state`/`ready`.
 // Wix: the screen mounts at the start of the push animation, `componentDidAppear` fires at its end.
 const REACT_NAVIGATION_MANUAL_LOOKBACK_MS = 100;
@@ -53,6 +54,8 @@ export function createScreenTracking({
     let lastTaggedName = null;
     let activeTrackers = 0;
     let disableNativeAutoTagging = false;
+    let started = false;
+    const committers = new Set();
 
     function safely(fn) {
         return (...args) => {
@@ -68,6 +71,7 @@ export function createScreenTracking({
     function recordManualTag(name) {
         lastManualTag = { name, time: now() };
         lastTaggedName = name;
+        committers.forEach(committer => committer.onManualTag(name));
     }
 
     function tag(name) {
@@ -77,6 +81,7 @@ export function createScreenTracking({
     }
 
     function prepareStartConfiguration(configuration) {
+        started = true;
         if (!disableNativeAutoTagging || !configuration) return configuration;
         return { ...configuration, enableAutomaticScreenNameTagging: false };
     }
@@ -85,16 +90,24 @@ export function createScreenTracking({
         activeTrackers += 1;
         if (options.disableNativeAutoTagging !== false) {
             disableNativeAutoTagging = true;
-            safely(() => bridge.setAutomaticScreenNameTagging(false))();
+            // Before start the native setter is a no-op (Android logs an exception); the start
+            // configuration carries the flag instead.
+            if (started) safely(() => bridge.setAutomaticScreenNameTagging(false))();
         }
     }
 
     // Shared settle/commit logic for every navigation library. `onNavigation(key, resolveName)` is
     // called for each focus change; the tag is decided `settleDelayMs` later so that the transition
     // finishes and the screen's own manual tag, if any, lands first.
-    function createCommitter({ settleDelayMs, manualLookbackMs }) {
+    //
+    // Manual tags are attributed to a screen key: the focused route at the time of the call when
+    // `getCurrentKey` can tell (React Navigation), otherwise by time — a manual tag inside the
+    // navigation's window belongs to the new screen (Wix, or before the container is ready).
+    function createCommitter({ settleDelayMs, manualLookbackMs, getCurrentKey }) {
         let pendingTimer = null;
         let lastSettledAt = -Infinity;
+        // A manual tag made just before tracking started (e.g. by the initial screen) still counts.
+        let unkeyedManual = lastManualTag;
         const manualNameByKey = new Map();
 
         const commit = safely((key, resolveName, navigationTime) => {
@@ -102,11 +115,13 @@ export function createScreenTracking({
             const windowStart = Math.max(lastSettledAt, navigationTime - manualLookbackMs);
             lastSettledAt = now();
 
-            if (lastManualTag && lastManualTag.time >= windowStart) {
-                manualNameByKey.set(key, lastManualTag.name);
-                return;
+            if (unkeyedManual && unkeyedManual.time >= windowStart) {
+                manualNameByKey.set(key, unkeyedManual.name);
             }
+            unkeyedManual = null;
+
             if (manualNameByKey.has(key)) {
+                // Usually already sent by the app; tag() skips it then. On revisit it restores the name.
                 tag(manualNameByKey.get(key));
                 return;
             }
@@ -114,7 +129,15 @@ export function createScreenTracking({
             if (name) tag(name);
         });
 
-        return {
+        const committer = {
+            onManualTag(name) {
+                const key = getCurrentKey ? safely(getCurrentKey)() : null;
+                if (key != null) {
+                    manualNameByKey.set(key, name);
+                } else {
+                    unkeyedManual = { name, time: now() };
+                }
+            },
             onNavigation(key, resolveName) {
                 const navigationTime = now();
                 if (pendingTimer != null) cancel(pendingTimer);
@@ -123,8 +146,11 @@ export function createScreenTracking({
             stop() {
                 if (pendingTimer != null) cancel(pendingTimer);
                 pendingTimer = null;
+                committers.delete(committer);
             },
         };
+        committers.add(committer);
+        return committer;
     }
 
     function resolveWith(options, route, explicitName, ignored) {
@@ -151,6 +177,11 @@ export function createScreenTracking({
         const committer = createCommitter({
             settleDelayMs: options.settleDelayMs != null ? options.settleDelayMs : DEFAULT_SETTLE_DELAY_MS,
             manualLookbackMs: REACT_NAVIGATION_MANUAL_LOOKBACK_MS,
+            getCurrentKey: () => {
+                if (typeof navigationRef.isReady === 'function' && !navigationRef.isReady()) return null;
+                const route = navigationRef.getCurrentRoute();
+                return route ? route.key : null;
+            },
         });
         let currentKey = null;
         let stopped = false;

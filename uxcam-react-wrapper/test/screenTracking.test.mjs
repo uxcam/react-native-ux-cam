@@ -241,14 +241,51 @@ test('returning to a manually tagged screen re-tags its manual name, not the rou
     assert.deepEqual(bridge.tags(), ['Home', 'Product Details', 'Reviews', 'Product Details']);
 });
 
+test('a late manual tag (debounced past the settle delay) still wins on revisit', () => {
+    const { clock, bridge, tracking, ref } = setup();
+    clock.advance(300);
+    navigate(ref, stack(route('Home'), route('Details')));
+    clock.advance(300); // auto tag "Details" commits
+    clock.advance(50);
+    tracking.recordManualTag('Product Details'); // documented 50 ms delay + 300 ms debounce
+    bridge.tagScreenName('Product Details');
+    navigate(ref, stack(route('Home'), route('Details'), route('Reviews')));
+    clock.advance(300);
+    navigate(ref, stack(route('Home'), route('Details'))); // goBack
+    clock.advance(300);
+    assert.deepEqual(bridge.tags(), ['Home', 'Details', 'Product Details', 'Reviews', 'Product Details']);
+});
+
+test("a new screen's early manual tag is not attributed to the previous screen", () => {
+    const { clock, bridge, tracking, ref } = setup();
+    clock.advance(300);
+    ref.state = stack(route('Home'), route('Details'));
+    tracking.recordManualTag('Product Details'); // child effect, before the container emits `state`
+    bridge.tagScreenName('Product Details');
+    ref.emit('state');
+    clock.advance(300);
+    navigate(ref, stack(route('Home'))); // goBack
+    clock.advance(300);
+    assert.deepEqual(bridge.tags(), ['Home', 'Product Details', 'Home']);
+});
+
 // ---- native auto-tagging -------------------------------------------------
 
-test('disables native auto-tagging at runtime and in the next start config', () => {
+test('tracking before start disables native auto-tagging through the start config only', () => {
     const { bridge, tracking } = setup();
-    assert.deepEqual(bridge.calls.filter(c => c[0] === 'auto'), [['auto', false]]);
+    assert.deepEqual(bridge.calls.filter(c => c[0] === 'auto'), []);
     const config = tracking.prepareStartConfiguration({ userAppKey: 'k', enableAutomaticScreenNameTagging: true });
     assert.equal(config.enableAutomaticScreenNameTagging, false);
     assert.equal(config.userAppKey, 'k');
+});
+
+test('tracking after start disables native auto-tagging at runtime', () => {
+    const clock = fakeClock();
+    const bridge = fakeBridge();
+    const tracking = createScreenTracking({ bridge, now: clock.now, setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout, log: () => {} });
+    tracking.prepareStartConfiguration({ userAppKey: 'k' });
+    tracking.startNavigationTracking(fakeNavRef({ state: stack(route('Home')) }), {});
+    assert.deepEqual(bridge.calls.filter(c => c[0] === 'auto'), [['auto', false]]);
 });
 
 test('start config is untouched when tracking is not active', () => {
