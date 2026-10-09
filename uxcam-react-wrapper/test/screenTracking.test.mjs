@@ -238,16 +238,16 @@ test('custom settleDelayMs is honoured', () => {
 
 // ---- re-assert (iOS links a tag to the native screen on top when the tag arrives) ----
 
-test('re-sends the screen name once after the native transition has started', () => {
+test('re-sends the screen name on the next frame, at 150 ms and at 700 ms', () => {
     const { clock, bridge, ref } = setup();
     clock.advance(0);
     navigate(ref, stack(route('Home'), route('Details')));
-    clock.advance(0);
-    assert.deepEqual(bridge.rawTags(), ['Home', 'Details']);
+    clock.advance(0); // commit + next-frame re-send
+    assert.deepEqual(bridge.rawTags(), ['Home', 'Home', 'Details', 'Details']);
     clock.advance(150);
-    assert.deepEqual(bridge.rawTags(), ['Home', 'Details', 'Details']);
-    clock.advance(1000);
-    assert.equal(bridge.rawTags().length, 3);
+    assert.deepEqual(bridge.rawTags(), ['Home', 'Home', 'Details', 'Details', 'Details']);
+    clock.advance(1000); // 700 ms re-send, then nothing more
+    assert.deepEqual(bridge.rawTags(), ['Home', 'Home', 'Details', 'Details', 'Details', 'Details']);
 });
 
 test('re-sends a manual name too, so it lands on the right native screen', () => {
@@ -258,7 +258,7 @@ test('re-sends a manual name too, so it lands on the right native screen', () =>
     bridge.tagScreenName('Product Details');
     ref.emit('state');
     clock.advance(1000);
-    assert.deepEqual(bridge.rawTags(), ['Home', 'Home', 'Product Details', 'Product Details']);
+    assert.deepEqual(bridge.rawTags(), ['Home', 'Home', 'Home', 'Home', 'Product Details', 'Product Details', 'Product Details', 'Product Details']);
 });
 
 test('does not re-send after navigating away or after a newer tag', () => {
@@ -271,7 +271,7 @@ test('does not re-send after navigating away or after a newer tag', () => {
     tracking.recordManualTag('B custom'); // newer tag on B
     bridge.tagScreenName('B custom');
     clock.advance(1000);
-    assert.deepEqual(bridge.rawTags(), ['Home', 'Home', 'A', 'B', 'B custom']);
+    assert.deepEqual(bridge.rawTags(), ['Home', 'Home', 'Home', 'Home', 'A', 'A', 'B', 'B', 'B custom']);
 });
 
 test('does not re-send while an ignored screen is focused', () => {
@@ -282,7 +282,42 @@ test('does not re-send while an ignored screen is focused', () => {
     clock.advance(50);
     navigate(ref, stack(route('Home'), route('A'), route('Secret')));
     clock.advance(1000);
-    assert.deepEqual(bridge.rawTags(), ['Home', 'Home', 'A']);
+    assert.deepEqual(bridge.rawTags(), ['Home', 'Home', 'Home', 'Home', 'A', 'A']);
+});
+
+test('stalled UI thread: a pending commit is flushed, not dropped, by the next navigation', () => {
+    const { clock, bridge, ref } = setup();
+    clock.advance(1000);
+    // Timers do not fire between these navigations (React Native timers wait for a native frame).
+    navigate(ref, stack(route('Home'), route('Catalog')));
+    navigate(ref, stack(route('Home'), route('Catalog'), route('Product')));
+    navigate(ref, stack(route('Home'), route('Catalog'), route('Product'), route('Filters')));
+    assert.deepEqual(bridge.tags(), ['Home', 'Catalog', 'Product']);
+    clock.advance(0);
+    assert.deepEqual(bridge.tags(), ['Home', 'Catalog', 'Product', 'Filters']);
+});
+
+test('stalled UI thread: a flushed screen keeps its manual name', () => {
+    const { clock, bridge, tracking, ref } = setup();
+    clock.advance(1000);
+    ref.state = stack(route('Home'), route('Details'));
+    tracking.recordManualTag('Product Details'); // what RNUxcam.tagScreenName does…
+    bridge.tagScreenName('Product Details'); // …before calling the native SDK
+    ref.emit('state');
+    navigate(ref, stack(route('Home'), route('Details'), route('Reviews'))); // before any timer fired
+    clock.advance(0);
+    assert.deepEqual(bridge.tags(), ['Home', 'Product Details', 'Reviews']);
+    assert.ok(!bridge.rawTags().includes('Details'));
+});
+
+test('with a custom settle delay a superseded screen is still skipped', () => {
+    const { clock, bridge, ref } = setup(undefined, { settleDelayMs: 300 });
+    clock.advance(1000);
+    navigate(ref, stack(route('Home'), route('A')));
+    clock.advance(100);
+    navigate(ref, stack(route('Home'), route('A'), route('B')));
+    clock.advance(1000);
+    assert.deepEqual(bridge.tags(), ['Home', 'B']);
 });
 
 // ---- hybrid: manual tags always win --------------------------------------
@@ -321,7 +356,8 @@ test('manual tag during a custom settle window prevents the auto tag', () => {
     clock.advance(50);
     tracking.recordManualTag('Product Details');
     clock.advance(300);
-    assert.deepEqual(bridge.tags(), ['Home']);
+    assert.deepEqual(bridge.tags(), ['Home', 'Product Details']); // manual name re-sent, never "Details"
+    assert.ok(!bridge.rawTags().includes('Details'));
 });
 
 test('an old manual tag on the previous screen does not block the next screen', () => {
@@ -505,6 +541,147 @@ test('works with a plain useRef-style ref object', () => {
     assert.deepEqual(Object.getOwnPropertyDescriptor(plainRef, 'current').value, c); // restored as data
 });
 
+// ---- popups (RN <Modal>, sheets, alerts: not navigation routes) ----------
+
+test('popup: tags the popup name and restores the screen name on close', () => {
+    const { clock, bridge, tracking } = setup();
+    clock.advance(1000);
+    const close = tracking.startPopup('Promo popup');
+    clock.advance(1000);
+    close();
+    clock.advance(1000);
+    assert.deepEqual(bridge.tags(), ['Home', 'Promo popup', 'Home']);
+});
+
+test('popup: re-sends both the popup and the restored name (iOS native screen linking)', () => {
+    const { clock, bridge, tracking } = setup();
+    clock.advance(1000);
+    const close = tracking.startPopup('Promo popup');
+    clock.advance(1000);
+    close();
+    clock.advance(1000);
+    assert.deepEqual(bridge.rawTags(), ['Home', 'Home', 'Home', 'Home', 'Promo popup', 'Promo popup', 'Promo popup', 'Promo popup', 'Home', 'Home', 'Home', 'Home']);
+});
+
+test('popup: navigating while it is open is not overridden on close', () => {
+    const { clock, bridge, tracking, ref } = setup();
+    clock.advance(1000);
+    const close = tracking.startPopup('Promo popup');
+    clock.advance(500);
+    navigate(ref, stack(route('Home'), route('Details')));
+    clock.advance(500);
+    close();
+    clock.advance(1000);
+    assert.deepEqual(bridge.tags(), ['Home', 'Promo popup', 'Details']);
+});
+
+test('popup: is not remembered as a manual name for the screen underneath', () => {
+    const { clock, bridge, tracking, ref } = setup();
+    clock.advance(1000);
+    const close = tracking.startPopup('Promo popup');
+    clock.advance(500);
+    close();
+    clock.advance(500);
+    navigate(ref, stack(route('Home'), route('Details')));
+    clock.advance(500);
+    navigate(ref, stack(route('Home'))); // back to Home
+    clock.advance(500);
+    assert.deepEqual(bridge.tags(), ['Home', 'Promo popup', 'Home', 'Details', 'Home']);
+});
+
+test('popup: nested popups restore in order', () => {
+    const { clock, bridge, tracking } = setup();
+    clock.advance(1000);
+    const closeA = tracking.startPopup('Menu');
+    clock.advance(500);
+    const closeB = tracking.startPopup('Confirm');
+    clock.advance(500);
+    closeB();
+    clock.advance(500);
+    closeA();
+    clock.advance(500);
+    assert.deepEqual(bridge.tags(), ['Home', 'Menu', 'Confirm', 'Menu', 'Home']);
+});
+
+test('popup: closing out of order still restores the screen underneath', () => {
+    const { clock, bridge, tracking } = setup();
+    clock.advance(1000);
+    const closeA = tracking.startPopup('Menu');
+    clock.advance(500);
+    const closeB = tracking.startPopup('Confirm');
+    clock.advance(500);
+    closeA(); // underneath, nothing visible changes
+    clock.advance(500);
+    closeB();
+    clock.advance(500);
+    assert.deepEqual(bridge.tags(), ['Home', 'Menu', 'Confirm', 'Home']);
+});
+
+test('popup: no re-send once something else was tagged', () => {
+    const { clock, bridge, tracking, ref } = setup();
+    clock.advance(1000);
+    tracking.startPopup('Promo popup');
+    clock.advance(50);
+    navigate(ref, stack(route('Home'), route('Details')));
+    clock.advance(1000);
+    assert.deepEqual(bridge.rawTags(), ['Home', 'Home', 'Home', 'Home', 'Promo popup', 'Promo popup', 'Details', 'Details', 'Details', 'Details']);
+});
+
+test('popup: a stale close does not close a newer popup', () => {
+    const { clock, bridge, tracking } = setup();
+    clock.advance(1000);
+    const closeA = tracking.startPopup('Menu');
+    clock.advance(500);
+    closeA();
+    clock.advance(500);
+    const closeB = tracking.startPopup('Confirm');
+    clock.advance(500);
+    closeA(); // stale handler fires again
+    clock.advance(500);
+    closeB();
+    clock.advance(500);
+    assert.deepEqual(bridge.tags(), ['Home', 'Menu', 'Home', 'Confirm', 'Home']);
+});
+
+test('popup: closing twice or with an empty name is a no-op', () => {
+    const { clock, bridge, tracking } = setup();
+    clock.advance(1000);
+    const close = tracking.startPopup('Promo popup');
+    clock.advance(500);
+    close();
+    close();
+    tracking.startPopup('  ')();
+    clock.advance(500);
+    assert.deepEqual(bridge.tags(), ['Home', 'Promo popup', 'Home']);
+});
+
+// ---- session start (Android can drop a tag sent before verification starts) ----
+
+test('session verified: re-sends the current screen name while tracking', () => {
+    const { clock, bridge, tracking } = setup();
+    clock.advance(1000);
+    tracking.onSessionVerified();
+    assert.deepEqual(bridge.rawTags(), ['Home', 'Home', 'Home', 'Home', 'Home']);
+});
+
+test('session verified: nothing is sent when no tracker is active', () => {
+    const clock = fakeClock();
+    const bridge = fakeBridge();
+    const tracking = createScreenTracking({ bridge, now: clock.now, setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout, log: () => {} });
+    tracking.recordManualTag('Manual only');
+    tracking.onSessionVerified();
+    assert.deepEqual(bridge.rawTags(), []);
+});
+
+test('session verified: re-sends an open popup name', () => {
+    const { clock, bridge, tracking } = setup();
+    clock.advance(1000);
+    tracking.startPopup('Promo popup');
+    clock.advance(1000);
+    tracking.onSessionVerified();
+    assert.equal(bridge.rawTags().at(-1), 'Promo popup');
+});
+
 // ---- native auto-tagging -------------------------------------------------
 
 test('tracking before start disables native auto-tagging through the start config only', () => {
@@ -623,7 +800,8 @@ test('wix: passProps.uxcamScreenName and manual tags during the push win', () =>
     clock.advance(400);
     wix.appear({ componentId: 'c2', componentName: 'app.Checkout', componentType: 'Component' });
     clock.advance(50);
-    assert.deepEqual(bridge.tags(), ['Home']);
+    assert.deepEqual(bridge.tags(), ['Home', 'Checkout']); // manual name re-sent, never the component name
+    assert.ok(!bridge.rawTags().includes('app.Checkout'));
 });
 
 test('wix: stop removes the listener', () => {

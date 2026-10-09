@@ -15,8 +15,11 @@ const DEFAULT_SETTLE_DELAY_MS = 0;
 // iOS links a tagged name to the native screen that is on top when the tag arrives. An immediate tag can
 // land before the native push/pop starts, leaving the appearing screen with a stale name that the SDK
 // re-applies when it finishes appearing. Re-sending the same name once the native transition has
-// started links it to the right screen; identical consecutive names are merged natively.
-const REASSERT_DELAY_MS = 150;
+// started links it to the right screen; identical consecutive names are merged natively. The 0 ms
+// re-send lands on the next native frame (React Native timers are frame-driven), just after the native
+// push/pop has started; the 700 ms one covers modal dismissals, where iOS re-applied the stale name
+// about 0.5 s later.
+const REASSERT_DELAYS_MS = [0, 150, 700];
 
 // How far before a navigation event a manual tag that could not be attributed to a route key still
 // counts as belonging to the new screen.
@@ -26,6 +29,9 @@ const REACT_NAVIGATION_MANUAL_LOOKBACK_MS = 100;
 const WIX_MANUAL_LOOKBACK_MS = 1000;
 
 const GROUP_SEGMENT = /^\(.*\)$/;
+
+// Returned by a name resolver when its route is no longer focused (as opposed to null: "skip").
+const NOT_FOCUSED = Symbol('notFocused');
 
 /**
  * Builds an Expo Router screen name from the focused route chain. Expo Router names every screen
@@ -130,6 +136,47 @@ export function createScreenTracking({
         bridge.tagScreenName(name);
     }
 
+    // Popups that are not navigation routes (RN <Modal>, sheets, overlays). Opening one tags its name;
+    // closing restores the name underneath, unless something else was tagged meanwhile. Popup names
+    // are never remembered as manual names for the route underneath.
+    const popups = [];
+    let popupReassertTimers = [];
+
+    function tagWithReassert(name) {
+        tag(name);
+        popupReassertTimers.forEach(cancel);
+        popupReassertTimers = REASSERT_DELAYS_MS.map(delay => schedule(safely(() => {
+            if (name === lastTaggedName) bridge.tagScreenName(name);
+        }), delay));
+    }
+
+    function startPopup(popupName) {
+        const name = nonEmptyString(popupName);
+        if (!name) return () => {};
+        const entry = { name, previous: lastTaggedName };
+        popups.push(entry);
+        safely(tagWithReassert)(name);
+        return safely(() => {
+            const index = popups.indexOf(entry);
+            if (index < 0) return; // already closed
+            const wasTop = index === popups.length - 1;
+            popups.splice(index, 1);
+            // The popup above a closed one now restores to what was under the closed one.
+            if (!wasTop) popups[index].previous = entry.previous;
+            if (!wasTop || lastTaggedName !== name) return;
+            const restore = popups.length > 0 ? popups[popups.length - 1].name : entry.previous;
+            if (restore) tagWithReassert(restore);
+        });
+    }
+
+    // Android can drop a tag that arrives before session verification starts (a single-screen app then
+    // records "unknown" for the whole session). Re-send the current name once the session is verified;
+    // this also covers new sessions after returning from background.
+    function onSessionVerified() {
+        if (activeTrackers === 0 && popups.length === 0) return;
+        if (lastTaggedName) bridge.tagScreenName(lastTaggedName);
+    }
+
     function prepareStartConfiguration(configuration) {
         started = true;
         if (!disableNativeAutoTagging || !configuration) return configuration;
@@ -154,8 +201,9 @@ export function createScreenTracking({
     // `getCurrentKey` can tell (React Navigation), otherwise by time — a manual tag inside the
     // navigation's window belongs to the new screen (Wix, or before the container is ready).
     function createCommitter({ settleDelayMs, manualLookbackMs, getCurrentKey, gate }) {
-        let pendingTimer = null;
-        let reassertTimer = null;
+        // { timer, run } — the scheduled commit for the latest navigation.
+        let pending = null;
+        let reassertTimers = [];
         let currentKey = null;
         let lastSettledAt = -Infinity;
         // A manual tag made just before tracking started (e.g. by the initial screen) still counts.
@@ -163,7 +211,7 @@ export function createScreenTracking({
         const manualNameByKey = new Map();
 
         const commit = safely((key, resolveName, navigationTime) => {
-            pendingTimer = null;
+            pending = null;
             const decision = gate ? gate(key) : 'commit';
             if (decision === 'skip') return;
             if (decision === 'delegated') {
@@ -183,22 +231,32 @@ export function createScreenTracking({
                 // Usually already sent by the app; tag() skips it then. On revisit it restores the name.
                 name = manualNameByKey.get(key);
             } else {
-                name = nonEmptyString(resolveName());
+                const resolved = resolveName();
+                name = resolved === NOT_FOCUSED ? null : nonEmptyString(resolved);
             }
             if (!name) return;
             tag(name);
             scheduleReassert(key, name);
         });
 
+        function cancelPending() {
+            if (pending) cancel(pending.timer);
+            pending = null;
+        }
+
+        function flushPending() {
+            const { run, timer } = pending;
+            cancel(timer);
+            pending = null;
+            run();
+        }
+
         function scheduleReassert(key, name) {
-            if (reassertTimer != null) cancel(reassertTimer);
-            reassertTimer = schedule(safely(() => {
-                reassertTimer = null;
-                // Only while the same screen is focused and nothing else was tagged since.
-                if (key === currentKey && name === lastTaggedName) {
-                    bridge.tagScreenName(name);
-                }
-            }), REASSERT_DELAY_MS);
+            reassertTimers.forEach(cancel);
+            // Only while the same screen is focused and nothing else was tagged since.
+            reassertTimers = REASSERT_DELAYS_MS.map(delay => schedule(safely(() => {
+                if (key === currentKey && name === lastTaggedName) bridge.tagScreenName(name);
+            }), delay));
         }
 
         const committer = {
@@ -212,20 +270,34 @@ export function createScreenTracking({
             },
             onNavigation(key, resolveName) {
                 const navigationTime = now();
+                if (pending) {
+                    // Default (no settle delay): the previous screen was really shown, so commit it now
+                    // instead of dropping it. React Native timers wait for a native frame, so under a
+                    // stalled UI thread the next navigation can arrive before a 0 ms timer fires.
+                    if (settleDelayMs === 0) flushPending();
+                    else cancelPending();
+                }
                 currentKey = key;
-                if (pendingTimer != null) cancel(pendingTimer);
-                pendingTimer = schedule(() => commit(key, resolveName, navigationTime), settleDelayMs);
+                // Resolve again at commit time (screen options may only be set after this event), but
+                // keep the name resolved now for a flushed commit whose route is no longer focused.
+                const resolvedNow = safely(resolveName)();
+                const run = () => commit(key, () => {
+                    const live = resolveName();
+                    return live === NOT_FOCUSED ? resolvedNow : live;
+                }, navigationTime);
+                // Committing on the next frame (not synchronously) lets react-native-screens start the
+                // native transition first, so iOS links the name to the screen that is appearing.
+                pending = { run, timer: schedule(run, settleDelayMs) };
             },
             commitNow(key, resolveName) {
                 currentKey = key;
-                if (pendingTimer != null) cancel(pendingTimer);
+                cancelPending();
                 commit(key, resolveName, now());
             },
             stop() {
-                if (pendingTimer != null) cancel(pendingTimer);
-                if (reassertTimer != null) cancel(reassertTimer);
-                pendingTimer = null;
-                reassertTimer = null;
+                cancelPending();
+                reassertTimers.forEach(cancel);
+                reassertTimers = [];
                 committers.delete(committer);
             },
         };
@@ -300,14 +372,14 @@ export function createScreenTracking({
         let stopped = false;
 
         const resolveName = (route) => {
-            if (!isReady()) return null;
+            if (!isReady()) return NOT_FOCUSED;
             const nav = container();
             const screenOptions = typeof nav.getCurrentOptions === 'function'
                 ? nav.getCurrentOptions() || {}
                 : {};
             const current = nav.getCurrentRoute();
             // The focused route can change between scheduling and committing.
-            if (!current || current.key !== route.key) return null;
+            if (!current || current.key !== route.key) return NOT_FOCUSED;
             const routeForResolver = options.nameFormat === 'expo-router'
                 ? { ...current, name: expoRouterScreenName(nav.getRootState()) }
                 : current;
@@ -407,6 +479,8 @@ export function createScreenTracking({
     return {
         recordManualTag,
         prepareStartConfiguration,
+        startPopup,
+        onSessionVerified,
         startNavigationTracking,
         startReactNativeNavigationTracking,
     };

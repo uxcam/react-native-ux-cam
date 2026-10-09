@@ -6,7 +6,7 @@
  * Set APP_KEY to run the hands-free scenario (never commit a key).
  */
 import React, {useEffect, useState} from 'react';
-import {Button, StyleSheet, Text, View} from 'react-native';
+import {Alert, Button, Modal, StyleSheet, Text, View} from 'react-native';
 import {GestureHandlerRootView} from 'react-native-gesture-handler';
 import {
   NavigationContainer,
@@ -21,9 +21,15 @@ import RNUxcam, {
   OcclusionType,
   UXCamScreenOptions,
   useUXCamNavigationTracking,
+  useUXCamPopupScreen,
 } from 'react-native-ux-cam';
 
 export const APP_KEY = '';
+// 'full': stacks, modals, container swap, nested tree. 'extras': tab bar with plain screens, RN <Modal>
+// (plain and popup-tagged), transparentModal, formSheet, Alert. 'single': one screen. 'nonav': no
+// navigation library at all.
+type Mode = 'full' | 'extras' | 'single' | 'nonav';
+export const MODE: Mode = 'full';
 const STEP_MS = 5000;
 
 const rootRef = createNavigationContainerRef<any>();
@@ -126,6 +132,7 @@ function AppTabs() {
 // ---------------------------------------------------------------- scenario
 
 type Step = [label: string, expected: string, run: (setLoggedIn: (v: boolean) => void) => void];
+type Scenario = {steps: Step[]; occludedScreens: string[]; ref?: typeof rootRef};
 
 const STEPS: Step[] = [
   ['auth: forgot password (native push)', 'ForgotPassword', () => rootRef.navigate('ForgotPassword')],
@@ -148,37 +155,47 @@ const STEPS: Step[] = [
   ['independent tree tab again (still mounted)', 'Step1', () => rootRef.navigate('WizardTab')],
 ];
 
-function runScenario(setLoggedIn: (v: boolean) => void) {
+function runScenario({steps, occludedScreens, ref = rootRef}: Scenario, setLoggedIn: (v: boolean) => void = () => {}) {
   const occlusion: Occlusion = {
     type: OcclusionType.Overlay,
-    screens: ['ShareSheet', 'Step2'],
+    screens: occludedScreens,
     excludeMentionedScreens: false,
   };
-  console.log('[AutoTest] starting UXCam');
+  console.log(`[AutoTest] starting UXCam (mode ${MODE})`);
   RNUxcam.optIntoVideoRecording();
-  RNUxcam.startWithConfiguration({userAppKey: APP_KEY, enableIntegrationLogging: true, occlusions: [occlusion]});
-  RNUxcam.setUserIdentity('screen-tagging-new-arch-test');
+  RNUxcam.startWithConfiguration({
+    userAppKey: APP_KEY,
+    enableIntegrationLogging: true,
+    occlusions: occludedScreens.length ? [occlusion] : [],
+  });
+  RNUxcam.setUserIdentity(MODE === 'full' ? 'screen-tagging-new-arch-test' : `screen-tagging-${MODE}`);
 
-  const timers = STEPS.map(([label, expected, run], i) =>
+  const timers = steps.map(([label, expected, run], i) =>
     setTimeout(() => {
-      const at = rootRef.isReady() ? rootRef.getCurrentRoute()?.name : 'not ready';
+      const at = ref.isReady() ? ref.getCurrentRoute()?.name : 'not ready';
       console.log(`[AutoTest] step ${i + 1}: ${label} -> expect "${expected}" (root ref before: ${at})`);
-      run(setLoggedIn);
+      // Slow emulators can take seconds to mount a new container; wait for it instead of failing.
+      const attempt = (left: number) =>
+        ref.isReady() || left === 0 ? run(setLoggedIn) : setTimeout(() => attempt(left - 1), 200);
+      attempt(25);
     }, (i + 1) * STEP_MS),
   );
-  timers.push(setTimeout(() => console.log('[AutoTest] done'), (STEPS.length + 1) * STEP_MS));
+  timers.push(setTimeout(() => console.log('[AutoTest] done'), (steps.length + 1) * STEP_MS));
   return () => timers.forEach(clearTimeout);
 }
 
 // ---------------------------------------------------------------- app
 
-export default function App() {
+function FullApp() {
   const [loggedIn, setLoggedIn] = useState(false);
 
   // One ref shared by two separate containers (keyed so React remounts them): tracking follows the
   // swap from the auth container to the app container.
   useUXCamNavigationTracking(rootRef);
-  useEffect(() => (APP_KEY ? runScenario(setLoggedIn) : undefined), []);
+  useEffect(
+    () => (APP_KEY ? runScenario({steps: STEPS, occludedScreens: ['ShareSheet', 'Step2']}, setLoggedIn) : undefined),
+    [],
+  );
 
   return (
     <GestureHandlerRootView style={styles.flex}>
@@ -199,7 +216,125 @@ export default function App() {
   );
 }
 
+// ---------------------------------------------------------------- extras: tabs, popups, sheets
+
+type PopupKind = 'none' | 'plain' | 'tagged';
+let setPopupKind: (kind: PopupKind) => void = () => {};
+
+function ProfileTab() {
+  const [popup, setPopup] = useState<PopupKind>('none');
+  useEffect(() => {
+    setPopupKind = setPopup;
+  }, []);
+  // Option for popups that are not navigation screens: tag them while visible.
+  useUXCamPopupScreen('Promo popup', popup === 'tagged');
+  return (
+    <Screen title="Profile tab (plain screen)" color="#e9d5ff">
+      <Modal visible={popup !== 'none'} animationType="slide" onRequestClose={() => setPopup('none')}>
+        <Screen
+          title={popup === 'tagged' ? 'RN <Modal> tagged as "Promo popup" (occluded)' : 'RN <Modal> without tag'}
+          color={popup === 'tagged' ? '#fca5a5' : '#fecaca'}
+        />
+      </Modal>
+    </Screen>
+  );
+}
+
+const HomeTab = () => <Screen title="Home tab (plain screen)" color="#bfdbfe" />;
+const SearchTab = () => <Screen title="Search tab (plain screen)" color="#bbf7d0" />;
+const TransparentPopup = () => (
+  <View style={styles.transparent}>
+    <View style={styles.card}>
+      <Text style={styles.title}>Transparent modal route</Text>
+    </View>
+  </View>
+);
+const Sheet = () => <Screen title="Form sheet route (occluded)" color="#fde68a" />;
+
+const ExtrasRoot = createNativeStackNavigator();
+const PlainTabs = createBottomTabNavigator();
+
+function MainTabs() {
+  return (
+    <PlainTabs.Navigator>
+      <PlainTabs.Screen name="HomeTab" component={HomeTab} />
+      <PlainTabs.Screen name="SearchTab" component={SearchTab} />
+      <PlainTabs.Screen name="ProfileTab" component={ProfileTab} />
+    </PlainTabs.Navigator>
+  );
+}
+
+const EXTRA_STEPS: Step[] = [
+  ['tab (plain screen)', 'SearchTab', () => rootRef.navigate('Main', {screen: 'SearchTab'})],
+  ['tab (plain screen)', 'ProfileTab', () => rootRef.navigate('Main', {screen: 'ProfileTab'})],
+  ['RN <Modal> without tag', 'ProfileTab', () => setPopupKind('plain')],
+  ['close RN <Modal>', 'ProfileTab', () => setPopupKind('none')],
+  ['RN <Modal> with useUXCamPopupScreen', 'Promo popup', () => setPopupKind('tagged')],
+  ['close tagged RN <Modal>', 'ProfileTab', () => setPopupKind('none')],
+  ['transparentModal route', 'TransparentPopup', () => rootRef.navigate('TransparentPopup')],
+  ['dismiss transparentModal', 'ProfileTab', () => rootRef.goBack()],
+  ['formSheet route', 'Sheet', () => rootRef.navigate('Sheet')],
+  ['dismiss formSheet', 'ProfileTab', () => rootRef.goBack()],
+  ['tab (plain screen)', 'HomeTab', () => rootRef.navigate('Main', {screen: 'HomeTab'})],
+  ['Alert.alert (stays open)', 'HomeTab', () => Alert.alert('Native alert', 'Not a navigation screen')],
+];
+
+function ExtrasApp() {
+  useUXCamNavigationTracking(rootRef);
+  useEffect(
+    () => (APP_KEY ? runScenario({steps: EXTRA_STEPS, occludedScreens: ['Promo popup', 'Sheet']}) : undefined),
+    [],
+  );
+  return (
+    <GestureHandlerRootView style={styles.flex}>
+      <NavigationContainer ref={rootRef}>
+        <ExtrasRoot.Navigator>
+          <ExtrasRoot.Screen name="Main" component={MainTabs} options={{headerShown: false}} />
+          <ExtrasRoot.Screen
+            name="TransparentPopup"
+            component={TransparentPopup}
+            options={{presentation: 'transparentModal', headerShown: false}}
+          />
+          <ExtrasRoot.Screen name="Sheet" component={Sheet} options={{presentation: 'formSheet'}} />
+        </ExtrasRoot.Navigator>
+      </NavigationContainer>
+    </GestureHandlerRootView>
+  );
+}
+
+// ---------------------------------------------------------------- single screen / no navigation
+
+const SingleStack = createNativeStackNavigator();
+const OnlyScreen = () => <Screen title="Only screen (single-screen app)" color="#ccfbf1" />;
+
+function SingleApp() {
+  useUXCamNavigationTracking(rootRef);
+  useEffect(() => (APP_KEY ? runScenario({steps: [], occludedScreens: []}) : undefined), []);
+  return (
+    <NavigationContainer ref={rootRef}>
+      <SingleStack.Navigator>
+        <SingleStack.Screen name="OnlyScreen" component={OnlyScreen} />
+      </SingleStack.Navigator>
+    </NavigationContainer>
+  );
+}
+
+function NoNavApp() {
+  // No navigation library and no tracking: what do customers get by default?
+  useEffect(() => (APP_KEY ? runScenario({steps: [], occludedScreens: []}) : undefined), []);
+  return <Screen title="Plain React Native app (no navigation library)" color="#f5f5f4" />;
+}
+
+export default function App() {
+  if (MODE === 'extras') return <ExtrasApp />;
+  if (MODE === 'single') return <SingleApp />;
+  if (MODE === 'nonav') return <NoNavApp />;
+  return <FullApp />;
+}
+
 const styles = StyleSheet.create({
+  transparent: {flex: 1, backgroundColor: 'rgba(0,0,0,0.4)', justifyContent: 'center', padding: 32},
+  card: {backgroundColor: 'white', borderRadius: 16, padding: 24},
   flex: {flex: 1},
   screen: {flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24},
   title: {fontSize: 26, fontWeight: '700', textAlign: 'center', color: '#111827'},
