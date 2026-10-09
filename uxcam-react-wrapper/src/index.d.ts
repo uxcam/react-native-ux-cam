@@ -49,6 +49,12 @@ export interface UXCamScreenOptions {
  */
 export function useUXCamNavigationTracking(navigationRef: any, options?: UXCamNavigationTrackingOptions): void;
 
+/**
+ * Tags a popup that is not a navigation screen (React Native <Modal>, bottom sheet, overlay) while
+ * `visible` is true; restores the screen name underneath when it closes.
+ */
+export function useUXCamPopupScreen(popupName: string, visible: boolean): void;
+
 export default class UXCam {
     /**
      *  This will start the UXCam system, get the settings configurations from our server and start capturing the data according to the configuration.
@@ -350,4 +356,10 @@ export default class UXCam {
      * @returns A function that stops tracking
      */
     static startReactNativeNavigationTracking: (Navigation: any, options?: UXCamNavigationTrackingOptions) => () => void;
+
+    /**
+     * Tag a popup that is not a navigation screen while it is visible.
+     * @returns A function to call when the popup closes; it restores the screen name underneath
+     */
+    static tagPopupScreen: (popupName: string) => () => void;
 }

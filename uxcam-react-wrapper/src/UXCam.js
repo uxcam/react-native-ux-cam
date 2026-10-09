@@ -8,6 +8,20 @@ const RNUxcam_VerifyEvent_Name = 'UXCam_Verification_Event';
 
 const screenTracking = createScreenTracking({ bridge: UXCamBridge });
 
+// Listens for session verification once automatic tagging is used, so the current screen name can be
+// re-sent when a session starts.
+let sessionListener = null;
+function ensureSessionListener() {
+    if (sessionListener) return;
+    try {
+        sessionListener = new NativeEventEmitter(UXCamBridge).addListener(RNUxcam_VerifyEvent_Name, (event) => {
+            if (event && event.success) screenTracking.onSessionVerified();
+        });
+    } catch (error) {
+        console.warn('[UXCam] Could not listen for session verification', error);
+    }
+}
+
 // Capture the platform we are running on
 const platform = Platform.OS;
 const platformIOS = platform === "ios" ? true : false;
@@ -279,6 +293,7 @@ export default class UXCam {
         @returns A function that stops tracking
     */
     static startNavigationTracking(navigationRef, options) {
+        ensureSessionListener();
         return screenTracking.startNavigationTracking(navigationRef, options);
     }
 
@@ -290,7 +305,20 @@ export default class UXCam {
         @returns A function that stops tracking
     */
     static startReactNativeNavigationTracking(Navigation, options) {
+        ensureSessionListener();
         return screenTracking.startReactNativeNavigationTracking(Navigation, options);
+    }
+
+    /**
+        Tag a popup that is not a navigation screen (React Native <Modal>, bottom sheet, overlay) while it
+        is visible. Without this, popups are recorded as part of the screen underneath.
+
+        @parameter popupName Name to show while the popup is open
+        @returns A function to call when the popup closes; it restores the screen name underneath
+    */
+    static tagPopupScreen(popupName) {
+        ensureSessionListener();
+        return screenTracking.startPopup(popupName);
     }
 
     /**
