@@ -121,6 +121,10 @@ function fakeNavRef({ ready = true, state }) {
 const stack = (...routes) => ({ index: routes.length - 1, routes });
 const route = (name, key = `${name}-k`, state) => ({ name, key, ...(state ? { state } : {}) });
 
+function createTracking(clock, bridge, log = () => {}) {
+    return createScreenTracking({ bridge, now: clock.now, setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout, log });
+}
+
 function setup(navState = stack(route('Home')), options = {}, refOpts = {}) {
     const clock = fakeClock();
     const bridge = fakeBridge();
@@ -510,6 +514,70 @@ test('nested tree: a stopped host tracker does not gate the nested tree', () => 
     assert.deepEqual(bridge.tags(), ['Home', 'Step1', 'Step2']);
 });
 
+// The hook takes the tracker order at render time (parents first), while React runs the nested
+// tree's effect, and so starts its tracker, before the host's.
+function setupNestedInnerFirst() {
+    const clock = fakeClock();
+    const bridge = fakeBridge();
+    const tracking = createTracking(clock, bridge);
+    const outer = fakeNavRef({ state: stack(route('Home'), route('WizardHost', 'H')) });
+    const inner = fakeNavRef({ state: stack(route('Step1')) });
+    tracking.startNavigationTracking(inner, {}, 2);
+    const stopOuter = tracking.startNavigationTracking(outer, {}, 1);
+    clock.advance(1000);
+    return { clock, bridge, tracking, outer, inner, stopOuter };
+}
+
+test('nested tree: the tree rendered first is the host even when its tracker starts last', () => {
+    const { clock, bridge, outer, inner } = setupNestedInnerFirst();
+    navigate(inner, stack(route('Step1'), route('Step2')));
+    clock.advance(1000);
+    navigate(outer, stack(route('Home'), route('WizardHost', 'H'), route('Settings')));
+    clock.advance(1000);
+    navigate(outer, stack(route('Home'), route('WizardHost', 'H')));
+    clock.advance(1000);
+    assert.deepEqual(bridge.tags(), ['Step1', 'Step2', 'Settings', 'Step2']);
+});
+
+test('nested tree: a restarted host tracker hosts the still-mounted nested tree again', () => {
+    const { clock, bridge, tracking, outer, inner, stopOuter } = setupNestedInnerFirst();
+    stopOuter();
+    tracking.startNavigationTracking(outer, {}, 1);
+    clock.advance(1000);
+    navigate(outer, stack(route('Home'), route('WizardHost', 'H'), route('Settings')));
+    clock.advance(1000);
+    navigate(inner, stack(route('Step1'), route('Step2'))); // in the background
+    clock.advance(1000);
+    navigate(outer, stack(route('Home'), route('WizardHost', 'H')));
+    clock.advance(1000);
+    assert.deepEqual(bridge.tags(), ['Step1', 'Settings', 'Step2']);
+});
+
+test('nested tree: a manual tag belongs to the inner screen, not to the host route', () => {
+    const { clock, bridge, tracking, outer, stopInner } = setupNested();
+    tracking.recordManualTag('Wizard step 1');
+    bridge.tagScreenName('Wizard step 1'); // inner screen's own manual tag
+    clock.advance(1000);
+    navigate(outer, stack(route('Home'))); // pop the host
+    clock.advance(1000);
+    stopInner();
+    navigate(outer, stack(route('Home'), route('WizardHost', 'H'))); // same host route, no inner tree now
+    clock.advance(1000);
+    assert.deepEqual(bridge.tags(), ['Home', 'Step1', 'Wizard step 1', 'Home', 'WizardHost']);
+});
+
+test('nested tree: a manual tag is not remembered by a nested tree in the background', () => {
+    const { clock, bridge, tracking, outer } = setupNested();
+    navigate(outer, stack(route('Home'), route('WizardHost', 'H'), route('Settings')));
+    clock.advance(1000);
+    tracking.recordManualTag('Account settings');
+    bridge.tagScreenName('Account settings'); // the Settings screen tags itself
+    clock.advance(1000);
+    navigate(outer, stack(route('Home'), route('WizardHost', 'H'))); // back to the host
+    clock.advance(1000);
+    assert.deepEqual(bridge.tags(), ['Home', 'Step1', 'Settings', 'Account settings', 'Step1']);
+});
+
 test('a container remounted on the same ref keeps being tracked (auth -> app)', () => {
     const { clock, bridge, ref } = setup(stack(route('Login')));
     clock.advance(1000);
@@ -539,6 +607,36 @@ test('works with a plain useRef-style ref object', () => {
     stop();
     assert.equal(c.listenerCount(), 0);
     assert.deepEqual(Object.getOwnPropertyDescriptor(plainRef, 'current').value, c); // restored as data
+});
+
+test('two trackers on one ref stop in any order and restore the original property', () => {
+    const clock = fakeClock();
+    const bridge = fakeBridge();
+    const tracking = createTracking(clock, bridge);
+    const ref = fakeNavRef({ state: stack(route('Login')) });
+    const original = Object.getOwnPropertyDescriptor(ref, 'current');
+    const stopA = tracking.startNavigationTracking(ref, {});
+    const stopB = tracking.startNavigationTracking(ref, {});
+    clock.advance(1000);
+    stopA();
+    const app = ref.mountContainer({ state: stack(route('Feed')) });
+    app.emit('ready');
+    clock.advance(1000);
+    assert.deepEqual(bridge.tags(), ['Login', 'Feed']); // B still follows the ref
+    stopB();
+    const restored = Object.getOwnPropertyDescriptor(ref, 'current');
+    assert.equal(restored.get, original.get);
+    assert.equal(restored.set, original.set);
+});
+
+test('a ref whose current cannot be observed is reported', () => {
+    const clock = fakeClock();
+    const messages = [];
+    const tracking = createTracking(clock, fakeBridge(), (...args) => messages.push(args.join(' ')));
+    const sealedRef = Object.seal({ current: null }); // React.createRef() in development
+    tracking.startNavigationTracking(sealedRef, {})();
+    assert.equal(messages.length, 1);
+    assert.match(messages[0], /cannot be observed/);
 });
 
 // ---- popups (RN <Modal>, sheets, alerts: not navigation routes) ----------
@@ -627,6 +725,31 @@ test('popup: no re-send once something else was tagged', () => {
     assert.deepEqual(bridge.rawTags(), ['Home', 'Home', 'Home', 'Home', 'Promo popup', 'Promo popup', 'Details', 'Details', 'Details', 'Details']);
 });
 
+test('popup: opened by a new screen while it mounts stays tagged and restores that screen', () => {
+    const { clock, bridge, tracking, ref } = setup();
+    clock.advance(1000);
+    ref.state = stack(route('Home'), route('Details'));
+    const close = tracking.startPopup('Cookie consent'); // the new screen's mount effect
+    ref.emit('state');
+    clock.advance(1000);
+    assert.deepEqual(bridge.tags(), ['Home', 'Cookie consent']); // still visible
+    close();
+    clock.advance(1000);
+    assert.deepEqual(bridge.tags(), ['Home', 'Cookie consent', 'Details']);
+});
+
+test('popup: a popup still open from an earlier visit does not hide a revisited screen', () => {
+    const { clock, bridge, tracking, ref } = setup();
+    clock.advance(1000);
+    tracking.startPopup('Promo popup');
+    clock.advance(500);
+    navigate(ref, stack(route('Home'), route('Details')));
+    clock.advance(500);
+    navigate(ref, stack(route('Home')));
+    clock.advance(500);
+    assert.deepEqual(bridge.tags(), ['Home', 'Promo popup', 'Details', 'Home']);
+});
+
 test('popup: a stale close does not close a newer popup', () => {
     const { clock, bridge, tracking } = setup();
     clock.advance(1000);
@@ -655,6 +778,36 @@ test('popup: closing twice or with an empty name is a no-op', () => {
     assert.deepEqual(bridge.tags(), ['Home', 'Promo popup', 'Home']);
 });
 
+test('empty manual names are ignored and do not block automatic names', () => {
+    const { clock, bridge, tracking, ref } = setup();
+    clock.advance(1000);
+    ref.state = stack(route('Home'), route('Details'));
+    tracking.recordManualTag(undefined);
+    tracking.recordManualTag('   ');
+    ref.emit('state');
+    clock.advance(1000);
+    navigate(ref, stack(route('Home')));
+    clock.advance(1000);
+    navigate(ref, stack(route('Home'), route('Details', 'Details-2')));
+    clock.advance(1000);
+    assert.deepEqual(bridge.tags(), ['Home', 'Details', 'Home', 'Details']);
+});
+
+test('manual names are remembered for a bounded number of routes', () => {
+    const { clock, bridge, tracking, ref } = setup();
+    clock.advance(1000);
+    for (let i = 0; i <= 200; i += 1) {
+        navigate(ref, stack(route('Home'), route('Item', `item-${i}`)));
+        tracking.recordManualTag(`Item ${i}`);
+        clock.advance(1000);
+    }
+    navigate(ref, stack(route('Home'), route('Item', 'item-0'))); // the oldest was forgotten
+    clock.advance(1000);
+    navigate(ref, stack(route('Home'), route('Item', 'item-200')));
+    clock.advance(1000);
+    assert.deepEqual(bridge.tags().slice(-2), ['Item', 'Item 200']);
+});
+
 // ---- session start (Android can drop a tag sent before verification starts) ----
 
 test('session verified: re-sends the current screen name while tracking', () => {
@@ -671,6 +824,20 @@ test('session verified: nothing is sent when no tracker is active', () => {
     tracking.recordManualTag('Manual only');
     tracking.onSessionVerified();
     assert.deepEqual(bridge.rawTags(), []);
+});
+
+test('session verified: turns native auto-tagging off when UXCam was started natively', () => {
+    const { bridge, tracking } = setup();
+    tracking.onSessionVerified();
+    tracking.onSessionVerified();
+    assert.deepEqual(bridge.calls.filter(c => c[0] === 'auto'), [['auto', false]]);
+});
+
+test('session verified: native auto-tagging is not touched again after a JS start', () => {
+    const { bridge, tracking } = setup();
+    tracking.prepareStartConfiguration({ userAppKey: 'k' });
+    tracking.onSessionVerified();
+    assert.deepEqual(bridge.calls.filter(c => c[0] === 'auto'), []);
 });
 
 test('session verified: re-sends an open popup name', () => {
@@ -726,6 +893,17 @@ test('stop removes listeners and pending tags', () => {
     assert.equal(ref.listenerCount(), 0);
 });
 
+test('stop cancels the scheduled re-sends of a committed tag', () => {
+    const { clock, bridge, ref, stop } = setup();
+    clock.advance(0);
+    navigate(ref, stack(route('Home'), route('A')));
+    clock.advance(10);
+    const sent = bridge.rawTags().length;
+    stop();
+    clock.advance(1000);
+    assert.equal(bridge.rawTags().length, sent);
+});
+
 test('a throwing ref never throws into the app', () => {
     const { clock, bridge, ref } = setup();
     ref.current.getCurrentRoute = () => { throw new Error('boom'); };
@@ -748,6 +926,9 @@ test('expoRouterScreenName builds a path from the focused route chain', () => {
     assert.equal(expoRouterScreenName(stack(route('(tabs)', 't'), route('product/[id]'))), '/product/[id]');
     assert.equal(expoRouterScreenName(stack(route('(app)', 'a', stack(route('(auth)/login'))))), '/login');
     assert.equal(expoRouterScreenName(stack(route('+not-found'))), '/+not-found');
+    // expo-router 5+ wraps everything in an internal '__root' slot.
+    assert.equal(expoRouterScreenName(stack(route('__root', 'r', stack(route('(tabs)', 't', stack(route('index')))))) ), '/');
+    assert.equal(expoRouterScreenName(stack(route('__root', 'r', stack(route('product/[id]')))) ), '/product/[id]');
 });
 
 test('nameFormat expo-router tags the path', () => {

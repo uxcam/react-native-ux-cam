@@ -28,7 +28,12 @@ const REASSERT_DELAYS_MS = [0, 150, 700];
 const REACT_NAVIGATION_MANUAL_LOOKBACK_MS = 100;
 const WIX_MANUAL_LOOKBACK_MS = 1000;
 
+// Manual names remembered per tracker for revisits; the oldest are forgotten first.
+const MAX_MANUAL_NAMES = 200;
+
 const GROUP_SEGMENT = /^\(.*\)$/;
+// Expo Router's internal root slot (expo-router 5+), not part of any screen path.
+const EXPO_ROUTER_ROOT_SLOT = '__root';
 
 // Returned by a name resolver when its route is no longer focused (as opposed to null: "skip").
 const NOT_FOCUSED = Symbol('notFocused');
@@ -46,7 +51,7 @@ export function expoRouterScreenName(rootState) {
         const focused = state.routes[state.index != null ? state.index : state.routes.length - 1];
         if (!focused) break;
         String(focused.name).split('/').forEach(segment => {
-            if (segment && !GROUP_SEGMENT.test(segment)) segments.push(segment);
+            if (segment && segment !== EXPO_ROUTER_ROOT_SLOT && !GROUP_SEGMENT.test(segment)) segments.push(segment);
         });
         state = focused.state;
     }
@@ -55,42 +60,46 @@ export function expoRouterScreenName(rootState) {
 }
 
 // Calls `onChange` whenever React attaches or detaches a container on `ref.current`, and returns a
-// function that restores the original property. React Navigation's container ref only re-attaches
+// function that stops observing; the original property is restored once the last observer stops.
+// Returns null when the property cannot be observed. React Navigation's container ref only re-attaches
 // listeners that were added while no container was mounted, so a tracker that subscribes after mount
 // would silently lose its listeners when the container remounts (for example an auth container
 // replaced by the app container on the same ref). Works for createNavigationContainerRef (accessor)
-// and plain React refs (data property).
+// and plain React refs (data property). Several trackers on one ref share a single wrapper, so they
+// can stop in any order.
+const refObservers = new WeakMap(); // ref -> { listeners, restore }
+
 function observeRefCurrent(ref, onChange) {
-    const descriptor = Object.getOwnPropertyDescriptor(ref, 'current');
-    if (!descriptor || !descriptor.configurable) return () => {};
-    if (descriptor.get || descriptor.set) {
+    let observer = refObservers.get(ref);
+    if (!observer) {
+        const descriptor = Object.getOwnPropertyDescriptor(ref, 'current');
+        if (!descriptor || !descriptor.configurable) return null;
+        const isAccessor = Boolean(descriptor.get || descriptor.set);
+        const listeners = new Set();
+        let value = descriptor.value;
         Object.defineProperty(ref, 'current', {
             configurable: true,
             enumerable: descriptor.enumerable,
-            get: descriptor.get,
-            set(value) {
-                if (descriptor.set) descriptor.set.call(this, value);
-                onChange(value);
+            get: isAccessor ? descriptor.get : () => value,
+            set(next) {
+                if (!isAccessor) value = next;
+                else if (descriptor.set) descriptor.set.call(this, next);
+                listeners.forEach(listener => listener(next));
             },
         });
-        return () => Object.defineProperty(ref, 'current', descriptor);
+        observer = {
+            listeners,
+            restore: () => Object.defineProperty(ref, 'current', isAccessor ? descriptor : { ...descriptor, value }),
+        };
+        refObservers.set(ref, observer);
     }
-    let value = descriptor.value;
-    Object.defineProperty(ref, 'current', {
-        configurable: true,
-        enumerable: descriptor.enumerable,
-        get: () => value,
-        set(next) {
-            value = next;
-            onChange(next);
-        },
-    });
-    return () => Object.defineProperty(ref, 'current', {
-        configurable: true,
-        enumerable: descriptor.enumerable,
-        writable: descriptor.writable !== false,
-        value,
-    });
+    observer.listeners.add(onChange);
+    return () => {
+        observer.listeners.delete(onChange);
+        if (observer.listeners.size > 0 || refObservers.get(ref) !== observer) return;
+        refObservers.delete(ref);
+        observer.restore();
+    };
 }
 
 function nonEmptyString(value) {
@@ -112,6 +121,7 @@ export function createScreenTracking({
     const committers = new Set();
     // React Navigation trees, for nested NavigationIndependentTree support (see startNavigationTracking).
     const trees = new Set();
+    let lastTrackerOrder = 0;
 
     function safely(fn) {
         return (...args) => {
@@ -124,7 +134,18 @@ export function createScreenTracking({
         };
     }
 
-    function recordManualTag(name) {
+    // Trackers are ordered parent-first: a nested tree can only be hosted by a tree with a lower order.
+    // useUXCamNavigationTracking takes its order at render time, when parents render before children;
+    // trackers started without one are ordered by start time.
+    function nextTrackerOrder() {
+        lastTrackerOrder += 1;
+        return lastTrackerOrder;
+    }
+
+    function recordManualTag(rawName) {
+        // An empty name is not a screen name; remembering it would block the route name for good.
+        const name = nonEmptyString(rawName);
+        if (!name) return;
         lastManualTag = { name, time: now() };
         lastTaggedName = name;
         committers.forEach(committer => committer.onManualTag(name));
@@ -136,26 +157,38 @@ export function createScreenTracking({
         bridge.tagScreenName(name);
     }
 
+    // Re-sends `name` while it is still the last tag and `isCurrent()` holds. Returns the timer ids.
+    function scheduleResends(name, isCurrent) {
+        return REASSERT_DELAYS_MS.map(delay => schedule(safely(() => {
+            if (name === lastTaggedName && isCurrent()) bridge.tagScreenName(name);
+        }), delay));
+    }
+
     // Popups that are not navigation routes (RN <Modal>, sheets, overlays). Opening one tags its name;
     // closing restores the name underneath, unless something else was tagged meanwhile. Popup names
     // are never remembered as manual names for the route underneath.
-    const popups = [];
-    let popupReassertTimers = [];
+    const popups = []; // { name, previous, time, routeKeys }
+    let popupResendTimers = [];
 
-    function tagWithReassert(name) {
+    function tagWithResends(name) {
         tag(name);
-        popupReassertTimers.forEach(cancel);
-        popupReassertTimers = REASSERT_DELAYS_MS.map(delay => schedule(safely(() => {
-            if (name === lastTaggedName) bridge.tagScreenName(name);
-        }), delay));
+        popupResendTimers.forEach(cancel);
+        popupResendTimers = scheduleResends(name, () => true);
     }
 
     function startPopup(popupName) {
         const name = nonEmptyString(popupName);
         if (!name) return () => {};
-        const entry = { name, previous: lastTaggedName };
+        // A popup opened by a screen that is being committed belongs to it (see commit). The routes
+        // focused at open time tell which screen; without them (Wix, container not ready) time decides.
+        const routeKeys = new Set();
+        committers.forEach(committer => {
+            const key = committer.focusedKey();
+            if (key != null) routeKeys.add(key);
+        });
+        const entry = { name, previous: lastTaggedName, time: now(), routeKeys };
         popups.push(entry);
-        safely(tagWithReassert)(name);
+        safely(tagWithResends)(name);
         return safely(() => {
             const index = popups.indexOf(entry);
             if (index < 0) return; // already closed
@@ -165,7 +198,7 @@ export function createScreenTracking({
             if (!wasTop) popups[index].previous = entry.previous;
             if (!wasTop || lastTaggedName !== name) return;
             const restore = popups.length > 0 ? popups[popups.length - 1].name : entry.previous;
-            if (restore) tagWithReassert(restore);
+            if (restore) tagWithResends(restore);
         });
     }
 
@@ -174,6 +207,11 @@ export function createScreenTracking({
     // this also covers new sessions after returning from background.
     function onSessionVerified() {
         if (activeTrackers === 0 && popups.length === 0) return;
+        if (!started) {
+            // UXCam was started natively, so no start configuration carried the flag.
+            started = true;
+            if (disableNativeAutoTagging) safely(() => bridge.setAutomaticScreenNameTagging(false))();
+        }
         if (lastTaggedName) bridge.tagScreenName(lastTaggedName);
     }
 
@@ -183,6 +221,7 @@ export function createScreenTracking({
         return { ...configuration, enableAutomaticScreenNameTagging: false };
     }
 
+    // Registers a tracker and returns the function that unregisters it.
     function activate(options) {
         activeTrackers += 1;
         if (options.disableNativeAutoTagging !== false) {
@@ -191,6 +230,10 @@ export function createScreenTracking({
             // configuration carries the flag instead.
             if (started) safely(() => bridge.setAutomaticScreenNameTagging(false))();
         }
+        return () => {
+            activeTrackers -= 1;
+            if (activeTrackers === 0) disableNativeAutoTagging = false;
+        };
     }
 
     // Shared commit logic for every navigation library. `onNavigation(key, resolveName)` is called for
@@ -200,29 +243,42 @@ export function createScreenTracking({
     // Manual tags are attributed to a screen key: the focused route at the time of the call when
     // `getCurrentKey` can tell (React Navigation), otherwise by time — a manual tag inside the
     // navigation's window belongs to the new screen (Wix, or before the container is ready).
-    function createCommitter({ settleDelayMs, manualLookbackMs, getCurrentKey, gate }) {
+    //
+    // `decide(key)` (nested trees) returns 'commit', 'skip' (the tree is in the background) or
+    // 'delegated' (the route hosts a nested tree, which `delegate(key)` tags instead).
+    function createCommitter({ settleDelayMs: requestedDelayMs, manualLookbackMs, getCurrentKey, decide, delegate }) {
+        const settleDelayMs = requestedDelayMs != null ? requestedDelayMs : DEFAULT_SETTLE_DELAY_MS;
         // { timer, run } — the scheduled commit for the latest navigation.
         let pending = null;
-        let reassertTimers = [];
+        let resendTimers = [];
         let currentKey = null;
         let lastSettledAt = -Infinity;
         // A manual tag made just before tracking started (e.g. by the initial screen) still counts.
         let unkeyedManual = lastManualTag;
         const manualNameByKey = new Map();
 
+        function rememberManualName(key, name) {
+            manualNameByKey.delete(key); // re-insert as the newest
+            manualNameByKey.set(key, name);
+            if (manualNameByKey.size > MAX_MANUAL_NAMES) {
+                manualNameByKey.delete(manualNameByKey.keys().next().value);
+            }
+        }
+
         const commit = safely((key, resolveName, navigationTime) => {
             pending = null;
-            const decision = gate ? gate(key) : 'commit';
+            const decision = decide ? decide(key) : 'commit';
             if (decision === 'skip') return;
             if (decision === 'delegated') {
                 lastSettledAt = now();
+                delegate(key);
                 return;
             }
             const windowStart = Math.max(lastSettledAt, navigationTime - manualLookbackMs);
             lastSettledAt = now();
 
             if (unkeyedManual && unkeyedManual.time >= windowStart) {
-                manualNameByKey.set(key, unkeyedManual.name);
+                rememberManualName(key, unkeyedManual.name);
             }
             unkeyedManual = null;
 
@@ -235,8 +291,18 @@ export function createScreenTracking({
                 name = resolved === NOT_FOCUSED ? null : nonEmptyString(resolved);
             }
             if (!name) return;
+            // A popup opened by the new screen itself (e.g. in its mount effect) stays tagged; the
+            // screen name is what it restores on close.
+            const ownPopup = popups.find(popup => popup.time >= windowStart
+                && (popup.routeKeys.size === 0 || popup.routeKeys.has(key)));
+            if (ownPopup) {
+                ownPopup.previous = name;
+                return;
+            }
             tag(name);
-            scheduleReassert(key, name);
+            resendTimers.forEach(cancel);
+            // Only while the same screen is focused and nothing else was tagged since.
+            resendTimers = scheduleResends(name, () => key === currentKey);
         });
 
         function cancelPending() {
@@ -251,23 +317,17 @@ export function createScreenTracking({
             run();
         }
 
-        function scheduleReassert(key, name) {
-            reassertTimers.forEach(cancel);
-            // Only while the same screen is focused and nothing else was tagged since.
-            reassertTimers = REASSERT_DELAYS_MS.map(delay => schedule(safely(() => {
-                if (key === currentKey && name === lastTaggedName) bridge.tagScreenName(name);
-            }), delay));
-        }
-
         const committer = {
-            onManualTag(name) {
-                const key = getCurrentKey ? safely(getCurrentKey)() : null;
-                if (key != null) {
-                    manualNameByKey.set(key, name);
-                } else {
+            focusedKey: () => (getCurrentKey ? safely(getCurrentKey)() : null),
+            onManualTag: safely((name) => {
+                const key = getCurrentKey ? getCurrentKey() : null;
+                if (key == null) {
                     unkeyedManual = { name, time: now() };
+                } else if (!decide || decide(key) === 'commit') {
+                    // A background nested tree or a route hosting one does not own the tag.
+                    rememberManualName(key, name);
                 }
-            },
+            }),
             onNavigation(key, resolveName) {
                 const navigationTime = now();
                 if (pending) {
@@ -296,8 +356,8 @@ export function createScreenTracking({
             },
             stop() {
                 cancelPending();
-                reassertTimers.forEach(cancel);
-                reassertTimers = [];
+                resendTimers.forEach(cancel);
+                resendTimers = [];
                 committers.delete(committer);
             },
         };
@@ -305,9 +365,9 @@ export function createScreenTracking({
         return committer;
     }
 
-    function resolveWith(options, route, explicitName, ignored) {
-        if (ignored) return null;
-        const explicit = nonEmptyString(explicitName);
+    function resolveWith(options, route, screenOptions) {
+        if (screenOptions.uxcamIgnore === true) return null;
+        const explicit = nonEmptyString(screenOptions.uxcamScreenName);
         if (explicit) return explicit;
         if (typeof options.screenNameResolver === 'function') {
             const resolved = options.screenNameResolver(route);
@@ -318,9 +378,10 @@ export function createScreenTracking({
 
     /**
      * React Navigation / Expo Router. `navigationRef` is the NavigationContainer ref
-     * (`useNavigationContainerRef()` / `createNavigationContainerRef()`). Returns a stop function.
+     * (`useNavigationContainerRef()` / `createNavigationContainerRef()`). `order` places the tracker
+     * among nested trees (see nextTrackerOrder). Returns a stop function.
      */
-    function startNavigationTracking(navigationRef, options = {}) {
+    function startNavigationTracking(navigationRef, options = {}, order = nextTrackerOrder()) {
         // Accepts a ref ({ current }) or a mounted container itself.
         const isRef = navigationRef != null && typeof navigationRef === 'object' && 'current' in navigationRef;
         if (!navigationRef || (!isRef && typeof navigationRef.addListener !== 'function')) {
@@ -339,34 +400,45 @@ export function createScreenTracking({
             return route ? route.key : null;
         };
 
-        // Nested trees (a NavigationIndependentTree inside a screen): when this tree first becomes
-        // ready, every other ready tree's focused route is taken as this tree's host. Focusing a host
-        // route tags the nested tree's current screen instead of the host, and nested navigation is
-        // only tagged while its host is focused. Unmounted (not ready) parents are ignored, so
-        // swapping top-level containers is unaffected.
-        const tree = { getCurrentKey, hosts: null, retagCurrent: null };
-        const gate = (key) => {
-            if (tree.hosts) {
-                for (const [parent, hostKey] of tree.hosts) {
-                    if (!trees.has(parent)) continue;
-                    const parentKey = parent.getCurrentKey();
-                    if (parentKey != null && parentKey !== hostKey) return 'skip';
-                }
-            }
+        // Nested trees (a NavigationIndependentTree inside a screen): when a tree first becomes ready,
+        // the focused route of every ready tree with a lower order is taken as its host, and it becomes
+        // the host of every already-ready tree with a higher order that has none from it yet (the inner
+        // tree's tracker can start first, as React runs child effects before parent effects). Focusing a
+        // host route tags the nested tree's current screen instead of the host, and nested navigation is
+        // only tagged while its host is focused. Unmounted (not ready) parents are ignored, so swapping
+        // top-level containers is unaffected.
+        const tree = { order, getCurrentKey, hosts: new Map(), linked: false, retagCurrent: null };
+        const linkTrees = () => {
+            tree.linked = true;
+            trees.forEach(other => {
+                if (other === tree || !other.linked) return;
+                const [parent, child] = other.order < tree.order ? [other, tree] : [tree, other];
+                if (child.hosts.has(parent)) return;
+                const hostKey = safely(parent.getCurrentKey)();
+                if (hostKey != null) child.hosts.set(parent, hostKey);
+            });
+        };
+        const hostedChild = (key) => {
             for (const child of trees) {
-                if (child !== tree && child.hosts && child.hosts.get(tree) === key) {
-                    child.retagCurrent();
-                    return 'delegated';
-                }
+                if (child !== tree && child.hosts.get(tree) === key) return child;
             }
-            return 'commit';
+            return null;
+        };
+        const decide = (key) => {
+            for (const [parent, hostKey] of tree.hosts) {
+                if (!trees.has(parent)) continue;
+                const parentKey = parent.getCurrentKey();
+                if (parentKey != null && parentKey !== hostKey) return 'skip';
+            }
+            return hostedChild(key) ? 'delegated' : 'commit';
         };
 
         const committer = createCommitter({
-            settleDelayMs: options.settleDelayMs != null ? options.settleDelayMs : DEFAULT_SETTLE_DELAY_MS,
+            settleDelayMs: options.settleDelayMs,
             manualLookbackMs: REACT_NAVIGATION_MANUAL_LOOKBACK_MS,
             getCurrentKey,
-            gate,
+            decide,
+            delegate: (key) => hostedChild(key).retagCurrent(),
         });
         let currentKey = null;
         let stopped = false;
@@ -383,7 +455,7 @@ export function createScreenTracking({
             const routeForResolver = options.nameFormat === 'expo-router'
                 ? { ...current, name: expoRouterScreenName(nav.getRootState()) }
                 : current;
-            return resolveWith(options, routeForResolver, screenOptions.uxcamScreenName, screenOptions.uxcamIgnore === true);
+            return resolveWith(options, routeForResolver, screenOptions);
         };
 
         const handleFocusChange = safely(() => {
@@ -391,13 +463,7 @@ export function createScreenTracking({
             if (!isReady()) return;
             const route = container().getCurrentRoute();
             if (!route) return;
-            if (!tree.hosts) {
-                tree.hosts = new Map();
-                trees.forEach(other => {
-                    const hostKey = other !== tree ? safely(other.getCurrentKey)() : null;
-                    if (hostKey != null) tree.hosts.set(other, hostKey);
-                });
-            }
+            if (!tree.linked) linkTrees();
             if (route.key === currentKey) return;
             currentKey = route.key;
             committer.onNavigation(route.key, () => resolveName(route));
@@ -412,7 +478,7 @@ export function createScreenTracking({
         });
         trees.add(tree);
 
-        activate(options);
+        const deactivate = activate(options);
 
         // Subscribe to the mounted container directly and re-subscribe whenever a new one is attached.
         let containerUnsubscribers = [];
@@ -426,18 +492,26 @@ export function createScreenTracking({
             ];
             handleFocusChange();
         });
-        const restoreRef = isRef ? observeRefCurrent(navigationRef, attachContainer) : () => {};
+        let stopObservingRef = () => {};
+        if (isRef) {
+            stopObservingRef = observeRefCurrent(navigationRef, attachContainer);
+            if (!stopObservingRef) {
+                stopObservingRef = () => {};
+                log('startNavigationTracking: navigationRef.current cannot be observed, so a container mounted later '
+                    + 'is not tracked. Use useNavigationContainerRef() or createNavigationContainerRef().');
+            }
+        }
         attachContainer(container());
 
         return () => {
             if (stopped) return;
             stopped = true;
             trees.delete(tree);
+            trees.forEach(other => other.hosts.delete(tree));
             committer.stop();
-            safely(restoreRef)();
+            safely(stopObservingRef)();
             attachContainer(null);
-            activeTrackers -= 1;
-            if (activeTrackers === 0) disableNativeAutoTagging = false;
+            deactivate();
         };
     }
 
@@ -451,19 +525,18 @@ export function createScreenTracking({
         }
 
         const committer = createCommitter({
-            settleDelayMs: options.settleDelayMs != null ? options.settleDelayMs : DEFAULT_SETTLE_DELAY_MS,
+            settleDelayMs: options.settleDelayMs,
             manualLookbackMs: WIX_MANUAL_LOOKBACK_MS,
         });
         let stopped = false;
 
-        activate(options);
+        const deactivate = activate(options);
         const subscription = Navigation.events().registerComponentDidAppearListener(safely((event) => {
             if (stopped || !event) return;
             if (event.componentType && event.componentType !== 'Component') return;
             const passProps = event.passProps || {};
             const route = { name: event.componentName, key: event.componentId, params: passProps };
-            committer.onNavigation(event.componentId, () =>
-                resolveWith(options, route, passProps.uxcamScreenName, passProps.uxcamIgnore === true));
+            committer.onNavigation(event.componentId, () => resolveWith(options, route, passProps));
         }));
 
         return () => {
@@ -471,8 +544,7 @@ export function createScreenTracking({
             stopped = true;
             committer.stop();
             safely(() => subscription && subscription.remove && subscription.remove())();
-            activeTrackers -= 1;
-            if (activeTrackers === 0) disableNativeAutoTagging = false;
+            deactivate();
         };
     }
 
@@ -481,6 +553,7 @@ export function createScreenTracking({
         prepareStartConfiguration,
         startPopup,
         onSessionVerified,
+        nextTrackerOrder,
         startNavigationTracking,
         startReactNativeNavigationTracking,
     };
