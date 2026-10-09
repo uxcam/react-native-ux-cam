@@ -24,11 +24,6 @@ export interface UXCamNavigationTrackingOptions {
     /** Return a name to rename the screen, `null` to skip it, or `undefined` to use the default name. */
     screenNameResolver?: (route: UXCamTrackedRoute) => string | null | undefined;
     /**
-     * Extra delay after a navigation before the screen is tagged. Default 0. Until the tag lands the new
-     * screen is recorded under the previous name, so screen-based occlusion does not cover it yet.
-     */
-    settleDelayMs?: number;
-    /**
      * Turn off native class-name screen tagging when tracking starts. Default `true`. Overrides
      * `enableAutomaticScreenNameTagging` in the start configuration; not turned back on when tracking stops.
      */

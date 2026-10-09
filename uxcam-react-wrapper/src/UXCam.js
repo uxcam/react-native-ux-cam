@@ -296,7 +296,7 @@ export default class UXCam {
         Turns off native automatic screen name tagging unless `options.disableNativeAutoTagging` is false.
 
         @parameter navigationRef Ref from `useNavigationContainerRef()` / `createNavigationContainerRef()`
-        @parameter options Optional `{ nameFormat, screenNameResolver, settleDelayMs, disableNativeAutoTagging }`
+        @parameter options Optional `{ nameFormat, screenNameResolver, disableNativeAutoTagging }`
         @returns A function that stops tracking
     */
     static startNavigationTracking(navigationRef, options) {
@@ -307,7 +307,7 @@ export default class UXCam {
         Automatically tag screens from Wix react-native-navigation `componentDidAppear` events.
 
         @parameter Navigation The `Navigation` object from 'react-native-navigation'
-        @parameter options Optional `{ screenNameResolver, settleDelayMs, disableNativeAutoTagging }`
+        @parameter options Optional `{ screenNameResolver, disableNativeAutoTagging }`
         @returns A function that stops tracking
     */
     static startReactNativeNavigationTracking(Navigation, options) {
