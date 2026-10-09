@@ -34,7 +34,8 @@ screen with its route name.
 
 | Navigation | Status |
 |---|---|
-| React Navigation 6 / 7 — native stack, JS stack, tabs, nested navigators, modal routes, nested `NavigationIndependentTree`s, containers swapped on one ref | Supported |
+| React Navigation 7 — native stack, JS stack, tabs, nested navigators, modal routes, nested `NavigationIndependentTree`s, containers swapped on one ref | Supported |
+| React Navigation 6 | Beta |
 | Expo Router | Beta |
 | react-native-navigation (Wix) | Beta |
 | No navigation library | Not covered — tag screens with `RNUxcam.tagScreenName(...)` |
@@ -100,7 +101,6 @@ Options (second argument):
 |---|---|---|
 | `nameFormat` | `'route-name'` | `'expo-router'` for route-pattern names |
 | `screenNameResolver(route)` | — | return a name to rename, `null` to skip, `undefined` for the default |
-| `settleDelayMs` | `0` | extra delay before tagging. Keep `0` if you use screen-based occlusion: until the tag lands, the new screen is recorded under the previous name |
 | `disableNativeAutoTagging` | `true` | turn off native class-name tagging when tracking starts (overrides `enableAutomaticScreenNameTagging`; not turned back on when tracking stops) |
 
 Options are read when tracking starts. `useUXCamNavigationTracking` restarts tracking only when the ref changes.

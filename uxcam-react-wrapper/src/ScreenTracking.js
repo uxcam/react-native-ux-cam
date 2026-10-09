@@ -6,12 +6,6 @@
 //
 // Kept free of React Native imports so it can be unit tested with plain Node.
 
-// Tag as soon as the navigation is committed, like native view-controller tagging and manual
-// `useFocusEffect` tagging. A longer delay improves frame attribution during the transition but leaves
-// the new screen recorded under the previous name, so screen-scoped occlusion would not cover it yet.
-// The timer still runs after the current commit, so the screen's own manual tag lands first.
-const DEFAULT_SETTLE_DELAY_MS = 0;
-
 // iOS links a tagged name to the native screen that is on top when the tag arrives. An immediate tag can
 // land before the native push/pop starts, leaving the appearing screen with a stale name that the SDK
 // re-applies when it finishes appearing. Re-sending the same name once the native transition has
@@ -237,8 +231,10 @@ export function createScreenTracking({
     }
 
     // Shared commit logic for every navigation library. `onNavigation(key, resolveName)` is called for
-    // each focus change; the tag is decided `settleDelayMs` later (default: right after the current
-    // commit) so that the screen's own manual tag, if any, lands first.
+    // each focus change; the tag is decided on the next frame, right after the current commit, so that
+    // the screen's own manual tag, if any, lands first. There is deliberately no longer delay: until the
+    // tag lands the new screen is recorded under the previous name, and screen-scoped occlusion would
+    // not cover it yet.
     //
     // Manual tags are attributed to a screen key: the focused route at the time of the call when
     // `getCurrentKey` can tell (React Navigation), otherwise by time — a manual tag inside the
@@ -246,13 +242,12 @@ export function createScreenTracking({
     //
     // `decide(key)` (nested trees) returns 'commit', 'skip' (the tree is in the background) or
     // 'delegated' (the route hosts a nested tree, which `delegate(key)` tags instead).
-    function createCommitter({ settleDelayMs: requestedDelayMs, manualLookbackMs, getCurrentKey, decide, delegate }) {
-        const settleDelayMs = requestedDelayMs != null ? requestedDelayMs : DEFAULT_SETTLE_DELAY_MS;
+    function createCommitter({ manualLookbackMs, getCurrentKey, decide, delegate }) {
         // { timer, run } — the scheduled commit for the latest navigation.
         let pending = null;
         let resendTimers = [];
         let currentKey = null;
-        let lastSettledAt = -Infinity;
+        let lastCommittedAt = -Infinity;
         // A manual tag made just before tracking started (e.g. by the initial screen) still counts.
         let unkeyedManual = lastManualTag;
         const manualNameByKey = new Map();
@@ -270,12 +265,12 @@ export function createScreenTracking({
             const decision = decide ? decide(key) : 'commit';
             if (decision === 'skip') return;
             if (decision === 'delegated') {
-                lastSettledAt = now();
+                lastCommittedAt = now();
                 delegate(key);
                 return;
             }
-            const windowStart = Math.max(lastSettledAt, navigationTime - manualLookbackMs);
-            lastSettledAt = now();
+            const windowStart = Math.max(lastCommittedAt, navigationTime - manualLookbackMs);
+            lastCommittedAt = now();
 
             if (unkeyedManual && unkeyedManual.time >= windowStart) {
                 rememberManualName(key, unkeyedManual.name);
@@ -330,13 +325,10 @@ export function createScreenTracking({
             }),
             onNavigation(key, resolveName) {
                 const navigationTime = now();
-                if (pending) {
-                    // Default (no settle delay): the previous screen was really shown, so commit it now
-                    // instead of dropping it. React Native timers wait for a native frame, so under a
-                    // stalled UI thread the next navigation can arrive before a 0 ms timer fires.
-                    if (settleDelayMs === 0) flushPending();
-                    else cancelPending();
-                }
+                // The previous screen was really shown, so commit it now instead of dropping it. React
+                // Native timers wait for a native frame, so under a stalled UI thread the next navigation
+                // can arrive before a 0 ms timer fires.
+                if (pending) flushPending();
                 currentKey = key;
                 // Resolve again at commit time (screen options may only be set after this event), but
                 // keep the name resolved now for a flushed commit whose route is no longer focused.
@@ -347,7 +339,7 @@ export function createScreenTracking({
                 }, navigationTime);
                 // Committing on the next frame (not synchronously) lets react-native-screens start the
                 // native transition first, so iOS links the name to the screen that is appearing.
-                pending = { run, timer: schedule(run, settleDelayMs) };
+                pending = { run, timer: schedule(run, 0) };
             },
             commitNow(key, resolveName) {
                 currentKey = key;
@@ -434,7 +426,6 @@ export function createScreenTracking({
         };
 
         const committer = createCommitter({
-            settleDelayMs: options.settleDelayMs,
             manualLookbackMs: REACT_NAVIGATION_MANUAL_LOOKBACK_MS,
             getCurrentKey,
             decide,
@@ -524,10 +515,7 @@ export function createScreenTracking({
             return () => {};
         }
 
-        const committer = createCommitter({
-            settleDelayMs: options.settleDelayMs,
-            manualLookbackMs: WIX_MANUAL_LOOKBACK_MS,
-        });
+        const committer = createCommitter({ manualLookbackMs: WIX_MANUAL_LOOKBACK_MS });
         let stopped = false;
 
         const deactivate = activate(options);

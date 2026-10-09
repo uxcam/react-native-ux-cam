@@ -174,16 +174,6 @@ test('tags the deepest focused route on navigation', () => {
     assert.deepEqual(bridge.tags(), ['Home', 'Profile']);
 });
 
-test('a newer navigation cancels the pending tag', () => {
-    const { clock, bridge, ref } = setup(undefined, { settleDelayMs: 300 });
-    clock.advance(300);
-    navigate(ref, stack(route('Home'), route('A')));
-    clock.advance(100);
-    navigate(ref, stack(route('Home'), route('A'), route('B')));
-    clock.advance(300);
-    assert.deepEqual(bridge.tags(), ['Home', 'B']);
-});
-
 test('state events that keep the same focused route are ignored', () => {
     const { clock, bridge, ref } = setup();
     clock.advance(300);
@@ -230,14 +220,6 @@ test('screenNameResolver can rename and skip', () => {
     navigate(ref, stack(route('Home'), route('Secret')));
     clock.advance(300);
     assert.deepEqual(bridge.tags(), ['screen:Home']);
-});
-
-test('custom settleDelayMs is honoured', () => {
-    const { clock, bridge } = setup(undefined, { settleDelayMs: 50 });
-    clock.advance(49);
-    assert.deepEqual(bridge.tags(), []);
-    clock.advance(1);
-    assert.deepEqual(bridge.tags(), ['Home']);
 });
 
 // ---- re-assert (iOS links a tag to the native screen on top when the tag arrives) ----
@@ -314,16 +296,6 @@ test('stalled UI thread: a flushed screen keeps its manual name', () => {
     assert.ok(!bridge.rawTags().includes('Details'));
 });
 
-test('with a custom settle delay a superseded screen is still skipped', () => {
-    const { clock, bridge, ref } = setup(undefined, { settleDelayMs: 300 });
-    clock.advance(1000);
-    navigate(ref, stack(route('Home'), route('A')));
-    clock.advance(100);
-    navigate(ref, stack(route('Home'), route('A'), route('B')));
-    clock.advance(1000);
-    assert.deepEqual(bridge.tags(), ['Home', 'B']);
-});
-
 // ---- hybrid: manual tags always win --------------------------------------
 
 test('manual tag on the initial screen (useFocusEffect) prevents the auto tag', () => {
@@ -350,17 +322,6 @@ test('manual tag right before the state event prevents the auto tag', () => {
     ref.emit('state');
     clock.advance(300);
     assert.deepEqual(bridge.tags(), ['Home', 'Product Details']);
-    assert.ok(!bridge.rawTags().includes('Details'));
-});
-
-test('manual tag during a custom settle window prevents the auto tag', () => {
-    const { clock, bridge, tracking, ref } = setup(undefined, { settleDelayMs: 300 });
-    clock.advance(300);
-    navigate(ref, stack(route('Home'), route('Details')));
-    clock.advance(50);
-    tracking.recordManualTag('Product Details');
-    clock.advance(300);
-    assert.deepEqual(bridge.tags(), ['Home', 'Product Details']); // manual name re-sent, never "Details"
     assert.ok(!bridge.rawTags().includes('Details'));
 });
 
@@ -399,7 +360,7 @@ test('returning to a manually tagged screen re-tags its manual name, not the rou
     assert.deepEqual(bridge.tags(), ['Home', 'Product Details', 'Reviews', 'Product Details']);
 });
 
-test('a late manual tag (debounced past the settle delay) still wins on revisit', () => {
+test('a late manual tag (debounced past the commit) still wins on revisit', () => {
     const { clock, bridge, tracking, ref } = setup();
     clock.advance(300);
     navigate(ref, stack(route('Home'), route('Details')));
