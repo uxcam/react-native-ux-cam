@@ -129,8 +129,9 @@ export function createScreenTracking({
     }
 
     // Trackers are ordered parent-first: a nested tree can only be hosted by a tree with a lower order.
-    // useUXCamNavigationTracking takes its order at render time, when parents render before children;
-    // trackers started without one are ordered by start time.
+    // useUXCamNavigationTracking takes its order at render time, when parents render before children.
+    // Trackers started without one get order 0 (outermost); between equal orders, the tree that became
+    // ready first is the host.
     function nextTrackerOrder() {
         lastTrackerOrder += 1;
         return lastTrackerOrder;
@@ -373,7 +374,7 @@ export function createScreenTracking({
      * (`useNavigationContainerRef()` / `createNavigationContainerRef()`). `order` places the tracker
      * among nested trees (see nextTrackerOrder). Returns a stop function.
      */
-    function startNavigationTracking(navigationRef, options = {}, order = nextTrackerOrder()) {
+    function startNavigationTracking(navigationRef, options = {}, order = 0) {
         // Accepts a ref ({ current }) or a mounted container itself.
         const isRef = navigationRef != null && typeof navigationRef === 'object' && 'current' in navigationRef;
         if (!navigationRef || (!isRef && typeof navigationRef.addListener !== 'function')) {
@@ -404,7 +405,7 @@ export function createScreenTracking({
             tree.linked = true;
             trees.forEach(other => {
                 if (other === tree || !other.linked) return;
-                const [parent, child] = other.order < tree.order ? [other, tree] : [tree, other];
+                const [parent, child] = other.order <= tree.order ? [other, tree] : [tree, other];
                 if (child.hosts.has(parent)) return;
                 const hostKey = safely(parent.getCurrentKey)();
                 if (hostKey != null) child.hosts.set(parent, hostKey);
@@ -473,10 +474,17 @@ export function createScreenTracking({
 
         // Subscribe to the mounted container directly and re-subscribe whenever a new one is attached.
         let containerUnsubscribers = [];
+        let attachedContainer = null;
         const attachContainer = safely((value) => {
             containerUnsubscribers.forEach(unsubscribe => safely(() => typeof unsubscribe === 'function' && unsubscribe())());
             containerUnsubscribers = [];
             if (stopped || value == null || typeof value.addListener !== 'function') return;
+            if (attachedContainer != null && value !== attachedContainer) {
+                // A different container on the same ref (e.g. auth -> app): link nested trees again once it
+                // is ready, since a nested tree inside it may have become ready before it did.
+                tree.linked = false;
+            }
+            attachedContainer = value;
             containerUnsubscribers = [
                 value.addListener('ready', handleFocusChange),
                 value.addListener('state', handleFocusChange),

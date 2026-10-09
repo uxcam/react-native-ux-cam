@@ -11,6 +11,7 @@
 set -u
 MODE=$1
 TRACKING=${TRACKING:-true}
+case $TRACKING in true|false) ;; *) echo "TRACKING must be true or false" >&2; exit 2;; esac
 OUT=${2:-/tmp/screen-tagging-runs}/$MODE$([ "$TRACKING" = true ] || echo -baseline)
 : "${UXCAM_APP_KEY:?set UXCAM_APP_KEY}"; : "${IOS_UDID:?set IOS_UDID}"
 HERE=$(cd "$(dirname "$0")/.." && pwd); APP=$HERE/App.tsx
