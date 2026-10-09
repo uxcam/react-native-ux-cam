@@ -38,11 +38,11 @@ export function runAutoTest(ref: NavigationContainerRefWithCurrent<any>) {
   }
   console.log('[AutoTest] starting UXCam');
   store.dispatch(start({appkey: AUTO_TEST_APP_KEY, username: 'screen-tagging-auto-test'}));
-  const overlay = {
+  const overlay: Occlusion = {
     type: OcclusionType.Overlay,
     screens: AUTO_TEST_OCCLUDED_SCREENS,
     excludeMentionedScreens: false,
-  } as Occlusion;
+  };
   startUXCam(
     {
       userAppKey: AUTO_TEST_APP_KEY,
