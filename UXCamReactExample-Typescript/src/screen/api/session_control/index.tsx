@@ -82,7 +82,7 @@ const SessionControlScreen = React.memo(() => {
   };
 
   return (
-    <BaseScreen screenName="SessionControlScreen">
+    <BaseScreen>
       <ScrollView style={styles.container}>
         {sessionInfo()}
 

@@ -35,7 +35,7 @@ export const HomeScreen: React.FC = React.memo(() => {
   };
 
   return (
-    <BaseScreen screenName="HomeScreen">
+    <BaseScreen>
       <View style={styles.container}>
         <Text style={styles.welcome}>Welcome to UXCAm React Native Demo!</Text>
         <View style={styles.button}>

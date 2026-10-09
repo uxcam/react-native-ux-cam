@@ -23,7 +23,10 @@ export interface UXCamNavigationTrackingOptions {
     nameFormat?: 'route-name' | 'expo-router';
     /** Return a name to rename the screen, `null` to skip it, or `undefined` to use the default name. */
     screenNameResolver?: (route: UXCamTrackedRoute) => string | null | undefined;
-    /** Delay after a navigation before the screen is tagged, so the transition can finish. Default 300 ms (Wix: 50 ms). */
+    /**
+     * Extra delay after a navigation before the screen is tagged. Default 0. Until the tag lands the new
+     * screen is recorded under the previous name, so screen-based occlusion does not cover it yet.
+     */
     settleDelayMs?: number;
     /** Turn off native class-name screen tagging while tracking is active. Default `true`. */
     disableNativeAutoTagging?: boolean;

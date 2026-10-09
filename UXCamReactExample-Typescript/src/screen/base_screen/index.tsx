@@ -6,7 +6,8 @@ import {palette} from '../../utils/palette';
 import {useFocusEffect} from '@react-navigation/native';
 
 interface Props extends ViewProps {
-  screenName: string;
+  /** Optional manual screen name; screens without one are tagged automatically from navigation. */
+  screenName?: string;
   isTransparent?: boolean;
   hasSafeArea?: boolean;
 }
@@ -18,7 +19,7 @@ const BaseScreen: FC<Props> = ({
   children,
 }) => {
   useFocusEffect(() => {
-    if (screenName.trim().length > 0) {
+    if (screenName && screenName.trim().length > 0) {
       RNUxcam.tagScreenName(screenName);
     }
   });
