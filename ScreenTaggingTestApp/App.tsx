@@ -175,8 +175,10 @@ function runScenario({steps, occludedScreens, ref = rootRef}: Scenario, setLogge
       const at = ref.isReady() ? ref.getCurrentRoute()?.name : 'not ready';
       console.log(`[AutoTest] step ${i + 1}: ${label} -> expect "${expected}" (root ref before: ${at})`);
       // Slow emulators can take seconds to mount a new container; wait for it instead of failing.
-      const attempt = (left: number) =>
-        ref.isReady() || left === 0 ? run(setLoggedIn) : setTimeout(() => attempt(left - 1), 200);
+      const attempt = (left: number) => {
+        if (ref.isReady() || left === 0) run(setLoggedIn);
+        else timers.push(setTimeout(() => attempt(left - 1), 200));
+      };
       attempt(25);
     }, (i + 1) * STEP_MS),
   );
