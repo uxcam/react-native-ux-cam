@@ -128,7 +128,7 @@ const SettingsScreen: React.FC = React.memo(() => {
   }, [isLoading]);
 
   return (
-    <BaseScreen screenName={'SettingsScreen'}>
+    <BaseScreen>
       <View style={styles.container}>
         <AppText style={styles.noteText}>
           Note: The changes on this page done will be applied in another

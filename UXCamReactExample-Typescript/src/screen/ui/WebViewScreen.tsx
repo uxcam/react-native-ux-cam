@@ -16,7 +16,7 @@ const WebViewScreen = React.memo(() => {
   }
 
   return (
-    <BaseScreen screenName="WebViewScreen">
+    <BaseScreen>
       <WebView
         ref={webviewRef}
         scalesPageToFit={false}

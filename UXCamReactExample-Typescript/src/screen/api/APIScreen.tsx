@@ -10,7 +10,7 @@ import AppText from '../../component/AppText';
 const APIScreen = React.memo(() => {
   const {navigate} = useNavigation();
   return (
-    <BaseScreen screenName="APIScreen">
+    <BaseScreen>
       <FlatList
         style={styles.container}
         data={[

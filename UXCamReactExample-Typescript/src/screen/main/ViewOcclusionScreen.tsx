@@ -6,7 +6,7 @@ import BaseScreen from '../base_screen';
 
 const ViewOcclusionScreen = React.memo(() => {
   return (
-    <BaseScreen screenName="ViewOcclusionScreen">
+    <BaseScreen>
       <View style={styles.container}>
         <View style={styles.button}>
           <Text

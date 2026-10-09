@@ -32,7 +32,10 @@ function fakeBridge() {
     const calls = [];
     return {
         calls,
-        tags: () => calls.filter(c => c[0] === 'tag').map(c => c[1]),
+        // Every tagScreenName call, including re-sends.
+        rawTags: () => calls.filter(c => c[0] === 'tag').map(c => c[1]),
+        // The screen timeline: the native SDKs merge consecutive identical names.
+        tags: () => calls.filter(c => c[0] === 'tag').map(c => c[1]).filter((n, i, a) => i === 0 || n !== a[i - 1]),
         tagScreenName: (name) => calls.push(['tag', name]),
         setAutomaticScreenNameTagging: (enabled) => calls.push(['auto', enabled]),
     };
@@ -89,11 +92,19 @@ function navigate(ref, navState) {
 
 // ---- React Navigation ----------------------------------------------------
 
-test('tags the initial route after the settle delay', () => {
+test('tags the initial route right after the current commit by default', () => {
     const { clock, bridge } = setup();
     assert.deepEqual(bridge.tags(), []);
-    clock.advance(300);
+    clock.advance(0);
     assert.deepEqual(bridge.tags(), ['Home']);
+});
+
+test('tags a navigation right after the current commit by default', () => {
+    const { clock, bridge, ref } = setup();
+    clock.advance(0);
+    navigate(ref, stack(route('Home'), route('Details')));
+    clock.advance(0);
+    assert.deepEqual(bridge.tags(), ['Home', 'Details']);
 });
 
 test('waits for ready when the container is not ready yet', () => {
@@ -115,7 +126,7 @@ test('tags the deepest focused route on navigation', () => {
 });
 
 test('a newer navigation cancels the pending tag', () => {
-    const { clock, bridge, ref } = setup();
+    const { clock, bridge, ref } = setup(undefined, { settleDelayMs: 300 });
     clock.advance(300);
     navigate(ref, stack(route('Home'), route('A')));
     clock.advance(100);
@@ -130,6 +141,15 @@ test('state events that keep the same focused route are ignored', () => {
     navigate(ref, stack(route('Home'))); // e.g. setParams
     clock.advance(300);
     assert.deepEqual(bridge.tags(), ['Home']);
+});
+
+test('param updates do not re-tag the same screen, even when the resolver reads params', () => {
+    const resolver = (r) => `Product ${r.params ? r.params.tab : ''}`;
+    const { clock, bridge, ref } = setup(stack({ ...route('Product'), params: { tab: 'info' } }), { screenNameResolver: resolver });
+    clock.advance(0);
+    navigate(ref, stack({ ...route('Product'), params: { tab: 'reviews' } })); // setParams: same key
+    clock.advance(0);
+    assert.deepEqual(bridge.tags(), ['Product info']);
 });
 
 test('does not re-send a name equal to the last tagged one', () => {
@@ -165,8 +185,59 @@ test('screenNameResolver can rename and skip', () => {
 
 test('custom settleDelayMs is honoured', () => {
     const { clock, bridge } = setup(undefined, { settleDelayMs: 50 });
-    clock.advance(50);
+    clock.advance(49);
+    assert.deepEqual(bridge.tags(), []);
+    clock.advance(1);
     assert.deepEqual(bridge.tags(), ['Home']);
+});
+
+// ---- re-assert (iOS links a tag to the native screen on top when the tag arrives) ----
+
+test('re-sends the screen name once after the native transition has started', () => {
+    const { clock, bridge, ref } = setup();
+    clock.advance(0);
+    navigate(ref, stack(route('Home'), route('Details')));
+    clock.advance(0);
+    assert.deepEqual(bridge.rawTags(), ['Home', 'Details']);
+    clock.advance(150);
+    assert.deepEqual(bridge.rawTags(), ['Home', 'Details', 'Details']);
+    clock.advance(1000);
+    assert.equal(bridge.rawTags().length, 3);
+});
+
+test('re-sends a manual name too, so it lands on the right native screen', () => {
+    const { clock, bridge, tracking, ref } = setup();
+    clock.advance(1000);
+    ref.state = stack(route('Home'), route('Details'));
+    tracking.recordManualTag('Product Details');
+    bridge.tagScreenName('Product Details');
+    ref.emit('state');
+    clock.advance(1000);
+    assert.deepEqual(bridge.rawTags(), ['Home', 'Home', 'Product Details', 'Product Details']);
+});
+
+test('does not re-send after navigating away or after a newer tag', () => {
+    const { clock, bridge, tracking, ref } = setup();
+    clock.advance(1000);
+    navigate(ref, stack(route('Home'), route('A')));
+    clock.advance(50);
+    navigate(ref, stack(route('Home'), route('A'), route('B')));
+    clock.advance(50);
+    tracking.recordManualTag('B custom'); // newer tag on B
+    bridge.tagScreenName('B custom');
+    clock.advance(1000);
+    assert.deepEqual(bridge.rawTags(), ['Home', 'Home', 'A', 'B', 'B custom']);
+});
+
+test('does not re-send while an ignored screen is focused', () => {
+    const { clock, bridge, ref } = setup();
+    ref.optionsByKey['Secret-k'] = { uxcamIgnore: true };
+    clock.advance(1000);
+    navigate(ref, stack(route('Home'), route('A')));
+    clock.advance(50);
+    navigate(ref, stack(route('Home'), route('A'), route('Secret')));
+    clock.advance(1000);
+    assert.deepEqual(bridge.rawTags(), ['Home', 'Home', 'A']);
 });
 
 // ---- hybrid: manual tags always win --------------------------------------
@@ -190,14 +261,16 @@ test('manual tag right before the state event prevents the auto tag', () => {
     clock.advance(5000);
     ref.state = stack(route('Home'), route('Details'));
     tracking.recordManualTag('Product Details');
+    bridge.tagScreenName('Product Details');
     clock.advance(2);
     ref.emit('state');
     clock.advance(300);
-    assert.deepEqual(bridge.tags(), ['Home']);
+    assert.deepEqual(bridge.tags(), ['Home', 'Product Details']);
+    assert.ok(!bridge.rawTags().includes('Details'));
 });
 
-test('manual tag during the settle window prevents the auto tag', () => {
-    const { clock, bridge, tracking, ref } = setup();
+test('manual tag during a custom settle window prevents the auto tag', () => {
+    const { clock, bridge, tracking, ref } = setup(undefined, { settleDelayMs: 300 });
     clock.advance(300);
     navigate(ref, stack(route('Home'), route('Details')));
     clock.advance(50);
@@ -361,6 +434,7 @@ function fakeWix() {
 }
 
 function setupWix(options = {}) {
+    // Wix fires componentDidAppear after the transition; default is no extra delay.
     const clock = fakeClock();
     const bridge = fakeBridge();
     const tracking = createScreenTracking({ bridge, now: clock.now, setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout, log: () => {} });

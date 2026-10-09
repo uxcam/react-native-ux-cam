@@ -6,8 +6,17 @@
 //
 // Kept free of React Native imports so it can be unit tested with plain Node.
 
-const DEFAULT_SETTLE_DELAY_MS = 300;
-const WIX_SETTLE_DELAY_MS = 50;
+// Tag as soon as the navigation is committed, like native view-controller tagging and manual
+// `useFocusEffect` tagging. A longer delay improves frame attribution during the transition but leaves
+// the new screen recorded under the previous name, so screen-scoped occlusion would not cover it yet.
+// The timer still runs after the current commit, so the screen's own manual tag lands first.
+const DEFAULT_SETTLE_DELAY_MS = 0;
+
+// iOS links a tagged name to the native screen that is on top when the tag arrives. An immediate tag can
+// land before the native push/pop starts, leaving the appearing screen with a stale name that the SDK
+// re-applies when it finishes appearing. Re-sending the same name once the native transition has
+// started links it to the right screen; identical consecutive names are merged natively.
+const REASSERT_DELAY_MS = 150;
 
 // How far before a navigation event a manual tag that could not be attributed to a route key still
 // counts as belonging to the new screen.
@@ -96,15 +105,17 @@ export function createScreenTracking({
         }
     }
 
-    // Shared settle/commit logic for every navigation library. `onNavigation(key, resolveName)` is
-    // called for each focus change; the tag is decided `settleDelayMs` later so that the transition
-    // finishes and the screen's own manual tag, if any, lands first.
+    // Shared commit logic for every navigation library. `onNavigation(key, resolveName)` is called for
+    // each focus change; the tag is decided `settleDelayMs` later (default: right after the current
+    // commit) so that the screen's own manual tag, if any, lands first.
     //
     // Manual tags are attributed to a screen key: the focused route at the time of the call when
     // `getCurrentKey` can tell (React Navigation), otherwise by time — a manual tag inside the
     // navigation's window belongs to the new screen (Wix, or before the container is ready).
     function createCommitter({ settleDelayMs, manualLookbackMs, getCurrentKey }) {
         let pendingTimer = null;
+        let reassertTimer = null;
+        let currentKey = null;
         let lastSettledAt = -Infinity;
         // A manual tag made just before tracking started (e.g. by the initial screen) still counts.
         let unkeyedManual = lastManualTag;
@@ -120,14 +131,28 @@ export function createScreenTracking({
             }
             unkeyedManual = null;
 
+            let name;
             if (manualNameByKey.has(key)) {
                 // Usually already sent by the app; tag() skips it then. On revisit it restores the name.
-                tag(manualNameByKey.get(key));
-                return;
+                name = manualNameByKey.get(key);
+            } else {
+                name = nonEmptyString(resolveName());
             }
-            const name = nonEmptyString(resolveName());
-            if (name) tag(name);
+            if (!name) return;
+            tag(name);
+            scheduleReassert(key, name);
         });
+
+        function scheduleReassert(key, name) {
+            if (reassertTimer != null) cancel(reassertTimer);
+            reassertTimer = schedule(safely(() => {
+                reassertTimer = null;
+                // Only while the same screen is focused and nothing else was tagged since.
+                if (key === currentKey && name === lastTaggedName) {
+                    bridge.tagScreenName(name);
+                }
+            }), REASSERT_DELAY_MS);
+        }
 
         const committer = {
             onManualTag(name) {
@@ -140,12 +165,15 @@ export function createScreenTracking({
             },
             onNavigation(key, resolveName) {
                 const navigationTime = now();
+                currentKey = key;
                 if (pendingTimer != null) cancel(pendingTimer);
                 pendingTimer = schedule(() => commit(key, resolveName, navigationTime), settleDelayMs);
             },
             stop() {
                 if (pendingTimer != null) cancel(pendingTimer);
+                if (reassertTimer != null) cancel(reassertTimer);
                 pendingTimer = null;
+                reassertTimer = null;
                 committers.delete(committer);
             },
         };
@@ -235,7 +263,7 @@ export function createScreenTracking({
         }
 
         const committer = createCommitter({
-            settleDelayMs: options.settleDelayMs != null ? options.settleDelayMs : WIX_SETTLE_DELAY_MS,
+            settleDelayMs: options.settleDelayMs != null ? options.settleDelayMs : DEFAULT_SETTLE_DELAY_MS,
             manualLookbackMs: WIX_MANUAL_LOOKBACK_MS,
         });
         let stopped = false;

@@ -7,7 +7,7 @@ import BaseScreen from '../base_screen';
 
 const PagerViewScreen = React.memo(() => {
   return (
-    <BaseScreen screenName="PagerViewScreen">
+    <BaseScreen>
       <PagerView style={styles.pagerView} initialPage={0}>
         <View key="1" style={[styles.page_one, styles.center]}>
           <AppText>First page</AppText>

@@ -41,7 +41,7 @@ const UserDetailsScreen = React.memo(() => {
   }, []);
 
   return (
-    <BaseScreen screenName="UserDetailsScreen">
+    <BaseScreen>
       <View style={styles.container}>
         <UserIdentity onPressButton={onPressUserIdentity} />
 

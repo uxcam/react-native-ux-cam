@@ -25,6 +25,68 @@ RNUxcam.optIntoVideoRecording(); // Add this line to enable screen recordings
  }
 RNUxcam.startWithConfiguration(configuration);
 ```
+
+## Automatic screen tagging
+
+React Native renders every screen inside the same native container, so the native SDKs can only see
+generic names (`RNSScreen`, `MainActivity`). Register your navigation library once and UXCam tags each
+screen with its route name.
+
+**React Navigation**
+```tsx
+import { NavigationContainer, useNavigationContainerRef } from '@react-navigation/native';
+import { useUXCamNavigationTracking } from 'react-native-ux-cam';
+
+export default function App() {
+  const navigationRef = useNavigationContainerRef();
+  useUXCamNavigationTracking(navigationRef);
+  return <NavigationContainer ref={navigationRef}>{/* … */}</NavigationContainer>;
+}
+```
+
+**Expo Router** (in the root `app/_layout.tsx`)
+```tsx
+import { useNavigationContainerRef } from 'expo-router';
+import { useUXCamNavigationTracking } from 'react-native-ux-cam';
+
+useUXCamNavigationTracking(useNavigationContainerRef(), { nameFormat: 'expo-router' });
+```
+Screens are named by route pattern (`/`, `/settings`, `/product/[id]`), never by real parameter values.
+
+**react-native-navigation (Wix)**, once at startup
+```js
+import { Navigation } from 'react-native-navigation';
+import RNUxcam from 'react-native-ux-cam';
+
+RNUxcam.startReactNativeNavigationTracking(Navigation);
+```
+
+**Manual tags always win.** Screens that call `RNUxcam.tagScreenName(...)` keep their manual name,
+including when the user navigates back to them, so you can mix automatic and manual tagging freely.
+
+Per-screen control through screen options (React Navigation) or `passProps` (Wix):
+```tsx
+import { UXCamScreenOptions } from 'react-native-ux-cam';
+
+const checkout: UXCamScreenOptions = { uxcamScreenName: 'Checkout' }; // explicit name
+const hidden: UXCamScreenOptions = { uxcamIgnore: true };              // don't tag automatically
+
+<Stack.Screen name="CheckoutStep1" component={Checkout} options={{ title: 'Checkout', ...checkout }} />
+```
+
+Options (second argument):
+
+| Option | Default | Description |
+|---|---|---|
+| `nameFormat` | `'route-name'` | `'expo-router'` for route-pattern names |
+| `screenNameResolver(route)` | — | return a name to rename, `null` to skip, `undefined` for the default |
+| `settleDelayMs` | `0` | extra delay before tagging. Keep `0` if you use screen-based occlusion: until the tag lands, the new screen is recorded under the previous name |
+| `disableNativeAutoTagging` | `true` | turn off native class-name tagging while tracking is active |
+
+Register tracking before calling `startWithConfiguration` (a hook in your root component is enough).
+If UXCam is started earlier, also pass `enableAutomaticScreenNameTagging: false` in the configuration so
+Android does not tag `MainActivity` at session start.
+
 # For testing example app
 ## Setup
 `yarn install`

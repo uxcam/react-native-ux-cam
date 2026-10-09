@@ -83,7 +83,7 @@ const CustomEventsScreen = React.memo(() => {
   };
 
   return (
-    <BaseScreen screenName="CustomEventsScreen">
+    <BaseScreen>
       <ScrollView style={styles.container}>
         {data.map(item => {
           return (
