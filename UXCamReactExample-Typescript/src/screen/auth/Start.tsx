@@ -76,7 +76,7 @@ const StartScreen: React.FC = React.memo(() => {
   );
 
   return (
-    <BaseScreen>
+    <BaseScreen screenName={''}>
       <View style={styles.container}>
         <TextInput
           style={global_styles.input}

@@ -33,7 +33,7 @@ const DATA = [
 ];
 
 const SectionListScreen = React.memo(() => (
-  <BaseScreen>
+  <BaseScreen screenName="SectionListScreen">
     <View style={styles.container}>
       <SectionList
         sections={DATA}

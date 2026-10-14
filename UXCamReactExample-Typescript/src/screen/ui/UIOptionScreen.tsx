@@ -73,7 +73,7 @@ const UIOptionScreen = React.memo(() => {
   );
 
   return (
-    <BaseScreen>
+    <BaseScreen screenName="UIOptionScreen">
       <View style={styles.container}>
         <FlatList
           removeClippedSubviews

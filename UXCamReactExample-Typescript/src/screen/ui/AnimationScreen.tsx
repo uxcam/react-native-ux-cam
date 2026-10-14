@@ -46,7 +46,7 @@ const AnimationScreen = React.memo(() => {
   };
 
   return (
-    <BaseScreen>
+    <BaseScreen screenName="AnimationScreen">
       <View style={styles.container}>
         <Image
           source={images.plateCheese}

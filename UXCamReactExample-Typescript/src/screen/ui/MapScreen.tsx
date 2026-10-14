@@ -6,7 +6,7 @@ import BaseScreen from '../base_screen';
 
 const MapScreen = React.memo(() => {
   return (
-    <BaseScreen>
+    <BaseScreen screenName="MapScreen">
       <View style={styles.container}>
         <MapView
           style={styles.map}
