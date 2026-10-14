@@ -33,7 +33,7 @@ const SimpleComponentScreen = React.memo(() => {
   }, []);
 
   return (
-    <BaseScreen>
+    <BaseScreen screenName="SimpleComponentScreen">
       <View style={styles.container}>
         <ScrollView
           contentContainerStyle={styles.scrollView}

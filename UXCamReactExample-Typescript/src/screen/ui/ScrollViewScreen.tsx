@@ -16,7 +16,7 @@ const ScrollViewScreen = React.memo(() => {
     palette.customBlue,
   ];
   return (
-    <BaseScreen>
+    <BaseScreen screenName="ScrollViewScreen">
       <ScrollView
         style={styles.container}
         showsHorizontalScrollIndicator={false}>

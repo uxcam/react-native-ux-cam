@@ -71,7 +71,7 @@ const CrashReportingScreen = React.memo(() => {
   };
 
   return (
-    <BaseScreen>
+    <BaseScreen screenName="CrashReportingScreen">
       <FlatList
         style={styles.container}
         data={crashTypes}

@@ -12,7 +12,7 @@ const OccludeScreen = React.memo(() => {
   const [password, setPassword] = React.useState<string>('');
 
   return (
-    <BaseScreen>
+    <BaseScreen screenName="OccludeScreen">
       <ScrollView showsHorizontalScrollIndicator={false}>
         <View style={styles.container}>
           <Image

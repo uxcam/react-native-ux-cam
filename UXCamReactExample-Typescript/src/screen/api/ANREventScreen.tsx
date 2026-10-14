@@ -17,7 +17,7 @@ const ANREventScreen = React.memo(() => {
   };
 
   return (
-    <BaseScreen>
+    <BaseScreen screenName="ANREventScreen">
       <View style={styles.container}>
         <TextInput
           style={global_styles.input}

@@ -16,7 +16,7 @@ const CornerTestScreen = React.memo(() => {
   };
 
   return (
-    <BaseScreen>
+    <BaseScreen screenName="CornerTestScreen">
       <View style={styles.container}>
         <View style={styles.buttonContainer}>
           <AppButton

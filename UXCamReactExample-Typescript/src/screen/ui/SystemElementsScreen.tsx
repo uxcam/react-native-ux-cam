@@ -7,7 +7,7 @@ import BaseScreen from '../base_screen';
 const SystemElementsScreen = React.memo(() => {
   const navigate = useNavigation();
   return (
-    <BaseScreen>
+    <BaseScreen screenName="SystemElementsScreen">
       <View style={styles.container}>
         <AppButton
           text="Simple Type"

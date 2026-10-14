@@ -5,7 +5,7 @@ import BaseScreen from '../base_screen';
 
 const VideoScreen = React.memo(() => {
   return (
-    <BaseScreen screenName="Video Player (manual)">
+    <BaseScreen screenName="VideoScreen">
      
     </BaseScreen>
   );
