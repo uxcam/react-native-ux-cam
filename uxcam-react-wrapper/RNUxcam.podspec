@@ -2,7 +2,7 @@ package = JSON.parse(File.read(File.join(__dir__, "package.json")))
 
 folly_compiler_flags = '-DFOLLY_NO_CONFIG -DFOLLY_MOBILE=1 -DFOLLY_USE_LIBCPP=1 -Wno-comma -Wno-shorten-64-to-32'
 
-uxcam_version = '3.8.2'
+uxcam_version = '3.12.0'
 uxcam_use_spm = ENV['UXCAM_USE_SPM'] == '1' && defined?(spm_dependency) != nil
 
 Pod::Spec.new do |s|
@@ -17,7 +17,7 @@ Pod::Spec.new do |s|
   s.author       = { "author" => "author@uxcam.com" }
   s.platform     = :ios, "12.0"
   s.source       = { :git => "https://github.com/uxcam/react-native-ux-cam", :tag => "v#{s.version}" }
-  s.source_files = "ios/**/*.{h,m,mm}"
+  s.source_files = "ios/RNUxcam/**/*.{h,m,mm}"
   s.requires_arc = true
   s.static_framework = true unless uxcam_use_spm
 
