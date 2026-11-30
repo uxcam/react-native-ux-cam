@@ -25,13 +25,14 @@
         "LICENSE",
         "README.md",
         "RNUxcam.podspec",
+        "SPM_INSTALL_GUIDE.md",
         "android/build.gradle",
         "android/gradle/wrapper/gradle-wrapper.jar",
         "android/gradle/wrapper/gradle-wrapper.properties",
         "android/gradlew",
         "android/gradlew.bat",
         "android/src",
-        "ios",
+        "ios/RNUxcam",
         "src"
     ],
     "dependencies": {

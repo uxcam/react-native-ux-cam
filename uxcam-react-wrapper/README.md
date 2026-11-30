@@ -3,15 +3,18 @@
 ## Installation
 `$yarn add file:/path-to-the-uxcam-react-wrapper`
 
-#### [SPM (Swift Package Manager) Installation](SPM_INSTALL_GUIDE.md)
-
 For iOS, you will need to update pod as well:
 
 `cd ios && pod update && cd ..`
 
+The UXCam iOS SDK now ships through Swift Package Manager
+([uxcam/uxcam-ios](https://github.com/uxcam/uxcam-ios)) and needs **iOS 15.0+**. `pod install` downloads it for
+you, so you don't need a `pod 'UXCam'` line. To use a Swift package dependency instead, see the
+[iOS SPM guide](SPM_INSTALL_GUIDE.md).
+
 >Starting from 5.3.0, we no longer support project with react native version <0.60.0. Use manual linking for older version to add [UXCam](https://github.com/uxcam/ios-sdk/raw/main/UXCam.xcframework.zip) to your project.
 
->iOS 10 is the lowest version supported for recording sessions, which matches the default minimum version for new React Native projects.
+>iOS 15.0 is the lowest supported version, which matches the default minimum for React Native 0.76 and later.
 
 ## Usage
 ```javascript

@@ -1,77 +1,93 @@
+# iOS: UXCam SDK and Swift Package Manager
 
+The UXCam iOS SDK is moving off CocoaPods. New releases ship only as a Swift package from
+[`uxcam/uxcam-ios`](https://github.com/uxcam/uxcam-ios), and that SDK needs **iOS 15.0 or
+later**. You keep installing `react-native-ux-cam` the usual way: React Native autolinks it
+through CocoaPods (`RNUxcam.podspec`). What changes is how the podspec gets the UXCam SDK.
 
+## Default: nothing to change
 
-## iOS — Swift Package Manager (optional)
+Run `pod install` as usual. The podspec downloads `UXCam.xcframework.zip` from the matching
+`uxcam-ios` GitHub release, which is the same file the Swift package uses. It checks the file
+against the checksum published in that release's `Package.swift` and links it into the app.
 
-By default the UXCam iOS SDK is pulled through CocoaPods and **no extra steps are required**.
+- You do not need a `UXCam` pod from CocoaPods trunk.
+- It works with static libraries, `use_frameworks!` and Expo prebuild.
+- The download happens once per SDK version and is stored in
+  `node_modules/react-native-ux-cam/ios/`. `pod install` fails if the checksum does not match.
+- Set your app's iOS deployment target to 15.0 or later. React Native 0.76 and later already
+  default to 15.1.
 
-If your app sources its iOS dependencies through Swift Package Manager, you can have the UXCam
-SDK pulled via SPM instead of CocoaPods (the React Native glue still autolinks through CocoaPods).
-This uses React Native's `spm_dependency` helper, available since **React Native 0.75**:
+## Option: a Swift package dependency (`UXCAM_IOS_SDK_SOURCE=spm`)
 
-1. Enable dynamic frameworks in your `ios/Podfile` (required by SPM integration), e.g.
-   `use_frameworks! :linkage => :dynamic`.
-2. Install pods with the opt-in flag set:
+If your app already gets its iOS dependencies through Swift Package Manager, you can add
+`uxcam-ios` as a real Swift package. This uses React Native's `spm_dependency` helper:
 
-   ```sh
-   cd ios && UXCAM_USE_SPM=1 pod install && cd ..
-   ```
+- **Needs** React Native 0.75 or later.
+- **Recommended:** dynamic frameworks (`USE_FRAMEWORKS=dynamic`, or
+  `use_frameworks! :linkage => :dynamic` in the `Podfile`). With static linking React Native
+  warns that the linker may fail.
 
-CocoaPods then resolves the [`uxcam-ios-sdk`](https://github.com/uxcam/uxcam-ios-sdk) Swift Package
-instead of the `UXCam` pod. Leaving `UXCAM_USE_SPM` unset keeps the default CocoaPods behaviour.
+```sh
+cd ios
+rm -rf Pods Podfile.lock        # clear the previous setup when switching
+UXCAM_IOS_SDK_SOURCE=spm USE_FRAMEWORKS=dynamic pod install
+```
 
-> A standalone `Package.swift` is also included as a future-facing scaffold, but it is **not
-> consumable yet** — React Native does not currently publish its core as a Swift Package, so the
-> native module cannot be autolinked purely through SPM. This is expected to become possible around
-> React Native 0.84.
+To check that it worked:
+- The `pod install` log shows `[SPM] Adding SPM dependency on product ["UXCam"]`.
+- `UXCam` does not appear in `ios/Podfile.lock`.
+- On the first build, Xcode resolves the `uxcam-ios` package.
 
-### Migrating an existing app from CocoaPods to SPM
+> Set `UXCAM_IOS_SDK_SOURCE=spm` on **every** `pod install`, both locally and in CI.
+> CocoaPods cannot remember an environment variable per project. If you run `pod install`
+> without it, you go back to the default setup.
 
-If you already use this package via CocoaPods and want to move the UXCam SDK over to Swift Package
-Manager, follow these steps in your **app** (not in this package):
+Do not also add `uxcam-ios`, or the older `uxcam-ios-sdk` package, to the app target yourself.
+Both provide the same `UXCam` module, so you would get duplicate symbols.
 
-**Prerequisites**
+## Old setup: the CocoaPods trunk pod (`UXCAM_IOS_SDK_SOURCE=cocoapods`)
 
-- React Native **0.75+** (for the `spm_dependency` helper).
-- You are willing to enable `use_frameworks! :linkage => :dynamic`. This is project-wide and may
-  require fixing other native modules that don't support dynamic frameworks.
+```sh
+cd ios && UXCAM_IOS_SDK_SOURCE=cocoapods pod install
+```
 
-**Steps**
+This uses `s.dependency 'UXCam'` as before. It works only while CocoaPods trunk still has the
+pinned SDK version, so use it only to roll back temporarily.
 
-1. Add dynamic frameworks to `ios/Podfile`:
+## Only one UXCam framework
 
-   ```ruby
-   # ios/Podfile
-   use_frameworks! :linkage => :dynamic
-   ```
+An app must link exactly one copy of UXCam. Before adding the SDK, `pod install` looks for other
+copies the app already adds and responds as follows:
 
-2. Clear the existing CocoaPods state so the old `UXCam` pod is removed:
+| The app already has | What `pod install` does |
+| --- | --- |
+| `pod 'UXCam'` in the `Podfile`, and `UXCAM_IOS_SDK_SOURCE` is not set | Uses that pod and does not add a second copy. It shows a warning asking you to remove the line, because that pod no longer gets updates. |
+| `pod 'UXCam'` and `UXCAM_IOS_SDK_SOURCE=binary` or `spm` | Stops with an error: remove `pod 'UXCam'`. |
+| The `uxcam-ios` Swift package linked to the app target | Stops with an error. Remove the package from the target, or use `UXCAM_IOS_SDK_SOURCE=spm` so both use the same package. |
+| The old `uxcam-ios-sdk` Swift package linked to the app target | Stops with an error. Remove it. The old and new packages provide the same `UXCam` module. |
 
-   ```sh
-   cd ios
-   rm -rf Pods Podfile.lock
-   ```
+When you remove your own `pod 'UXCam'` or Swift package, native code in the app can still use
+`#import <UXCam/UXCam.h>` or `import UXCam`, because `react-native-ux-cam` exposes the framework
+to the app target. The next `pod install` takes the old `UXCam` pod out of `Podfile.lock` on
+its own.
 
-3. Reinstall pods **with the opt-in flag**:
+The check reads the `Podfile` and the app's `.xcodeproj` files. It cannot see a third-party pod
+that pulls in `UXCam` indirectly. If you have one, use `UXCAM_IOS_SDK_SOURCE=cocoapods` until
+that pod moves to Swift Package Manager.
 
-   ```sh
-   UXCAM_USE_SPM=1 pod install
-   cd ..
-   ```
+## A fully SwiftPM setup (no CocoaPods)
 
-4. Verify the migration:
-   - `UXCam` no longer appears in `ios/Podfile.lock` (it is no longer a pod).
-   - The pod install log shows `[SPM] Adding SPM dependency on product ["UXCam"]`.
-   - On first build, Xcode resolves the package: `Resolved source packages: UXCam`.
+`Package.swift` in this package is a placeholder for the future and **cannot be used yet**.
+React Native does not publish its core as a Swift package, so this native module cannot find
+the `<React/...>` headers it needs without CocoaPods.
 
-> ⚠️ The `UXCAM_USE_SPM=1` flag must be present on **every** `pod install`. If you run `pod install`
-> without it, the package falls back to the CocoaPods `UXCam` pod. To make the opt-in permanent for
-> your team, set the variable in your CI and local build scripts (for example, export it in your
-> shell profile or prefix your `pod install` step), since CocoaPods has no per-project way to persist
-> an environment variable.
+## For maintainers: updating the SDK version
 
-**Reverting back to CocoaPods**
+```sh
+scripts/update-ios-sdk.sh 3.13.0
+```
 
-Run `pod install` again **without** `UXCAM_USE_SPM` set (after clearing `Pods`/`Podfile.lock`), and
-the UXCam SDK returns to being a CocoaPods pod. You can also remove the `use_frameworks!` line if no
-other dependency needs it.
+The script reads the checksum from that `uxcam-ios` release's `Package.swift`. It downloads the
+release asset to confirm the checksum, then updates `uxcam_version`/`uxcam_checksum` in
+`RNUxcam.podspec` and `uxcamVersion` in `Package.swift`.
