@@ -1,9 +1,9 @@
 # iOS: UXCam SDK and Swift Package Manager
 
-The UXCam iOS SDK is moving off CocoaPods. New releases ship only as a Swift package from
-[`uxcam/uxcam-ios`](https://github.com/uxcam/uxcam-ios), and that SDK needs **iOS 15.0 or
-later**. You keep installing `react-native-ux-cam` the usual way: React Native autolinks it
-through CocoaPods (`RNUxcam.podspec`). What changes is how the podspec gets the UXCam SDK.
+The UXCam iOS SDK ships only as a Swift package from
+[`uxcam/uxcam-ios`](https://github.com/uxcam/uxcam-ios); it is no longer published to
+CocoaPods trunk, and it needs **iOS 15.0 or later**. You keep installing `react-native-ux-cam`
+the usual way: React Native autolinks it through CocoaPods (`RNUxcam.podspec`). What changes is how the podspec gets the UXCam SDK.
 
 ## Default: nothing to change
 
@@ -46,14 +46,22 @@ To check that it worked:
 Do not also add `uxcam-ios`, or the older `uxcam-ios-sdk` package, to the app target yourself.
 Both provide the same `UXCam` module, so you would get duplicate symbols.
 
-## Old setup: the CocoaPods trunk pod (`UXCAM_IOS_SDK_SOURCE=cocoapods`)
+## CocoaPods `UXCam` pod removed
+
+From `7.0.0`, `react-native-ux-cam` no longer uses the `UXCam` pod from CocoaPods trunk, and
+the `UXCAM_IOS_SDK_SOURCE=cocoapods` mode is gone (`pod install` stops with an error if it is
+set). **`6.0.27` is the last version that uses the CocoaPods `UXCam` pod.** To stay on it:
 
 ```sh
-cd ios && UXCAM_IOS_SDK_SOURCE=cocoapods pod install
+npm install react-native-ux-cam@6.0.27
 ```
 
-This uses `s.dependency 'UXCam'` as before. It works only while CocoaPods trunk still has the
-pinned SDK version, so use it only to roll back temporarily.
+Upgrading from `6.x` to `7.0.0`:
+
+1. Remove any `pod 'UXCam'` line from `ios/Podfile`.
+2. Stop setting `UXCAM_IOS_SDK_SOURCE=cocoapods` locally and in CI.
+3. Set the app's iOS deployment target to 15.0 or later.
+4. Run `cd ios && pod install`. The old `UXCam` pod drops out of `Podfile.lock`.
 
 ## Only one UXCam framework
 
@@ -62,8 +70,7 @@ copies the app already adds and responds as follows:
 
 | The app already has | What `pod install` does |
 | --- | --- |
-| `pod 'UXCam'` in the `Podfile`, and `UXCAM_IOS_SDK_SOURCE` is not set | Uses that pod and does not add a second copy. It shows a warning asking you to remove the line, because that pod no longer gets updates. |
-| `pod 'UXCam'` and `UXCAM_IOS_SDK_SOURCE=binary` or `spm` | Stops with an error: remove `pod 'UXCam'`. |
+| `pod 'UXCam'` in the `Podfile` | Stops with an error: remove `pod 'UXCam'` (the CocoaPods pod is no longer supported). |
 | The `uxcam-ios` Swift package linked to the app target | Stops with an error. Remove the package from the target, or use `UXCAM_IOS_SDK_SOURCE=spm` so both use the same package. |
 | The old `uxcam-ios-sdk` Swift package linked to the app target | Stops with an error. Remove it. The old and new packages provide the same `UXCam` module. |
 
@@ -73,8 +80,8 @@ to the app target. The next `pod install` takes the old `UXCam` pod out of `Podf
 its own.
 
 The check reads the `Podfile` and the app's `.xcodeproj` files. It cannot see a third-party pod
-that pulls in `UXCam` indirectly. If you have one, use `UXCAM_IOS_SDK_SOURCE=cocoapods` until
-that pod moves to Swift Package Manager.
+that pulls in `UXCam` indirectly. Such a pod would link a second copy of UXCam; stay on
+`6.0.27` until that pod moves to Swift Package Manager.
 
 ## A fully SwiftPM setup (no CocoaPods)
 

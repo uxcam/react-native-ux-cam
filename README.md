@@ -10,13 +10,34 @@ yarn add react-native-ux-cam
 npm i react-native-ux-cam
 ```
 
-For iOS, you will need to `pod update`  as well:
+For iOS, run `pod install` as well:
 
-`cd ios && pod update && cd ..`
+`cd ios && pod install && cd ..`
+
+The UXCam iOS SDK ships through Swift Package Manager ([uxcam/uxcam-ios](https://github.com/uxcam/uxcam-ios)).
+`pod install` downloads it for you (checksum-verified), so you don't need a `pod 'UXCam'` line. To add it as a
+Swift package dependency instead, see the [iOS SPM guide](uxcam-react-wrapper/SPM_INSTALL_GUIDE.md).
 
 > Starting from 5.3.0, we no longer support project with react native version <0.60.0. Use manual linking for older version to add [UXCam](https://github.com/uxcam/ios-sdk/raw/main/UXCam.xcframework.zip) to your project.
 
-> iOS 10 is the lowest version supported for recording sessions, which matches the default minimum version for new React Native projects.
+> iOS 15.0 is the lowest supported version, which matches the default minimum for React Native 0.76 and later.
+
+### CocoaPods `UXCam` pod removed
+
+From `7.0.0`, `react-native-ux-cam` no longer uses the `UXCam` pod from CocoaPods trunk; the SDK comes only
+from the `uxcam-ios` Swift package release. **`6.0.27` is the last version that uses the CocoaPods `UXCam` pod.**
+To stay on it:
+
+```bash
+npm install react-native-ux-cam@6.0.27
+```
+
+When upgrading from `6.x` to `7.0.0`:
+
+1. Remove any `pod 'UXCam'` line from `ios/Podfile` (`pod install` stops with an error while it is there).
+2. Stop setting `UXCAM_IOS_SDK_SOURCE=cocoapods`; that mode was removed.
+3. Set your app's iOS deployment target to 15.0 or later.
+4. Run `cd ios && pod install`.
 
 ## Usage
 
@@ -67,8 +88,8 @@ RNUxcam.startWithConfiguration(configuration);
 
 ### iOS
 
-To install the Cocoapod:
-`cd iOS && pod update && cd ..`
+To install the native module (this also downloads the UXCam iOS SDK):
+`cd ios && pod install && cd ..`
 
 Then to run the app:
 `react-native run-ios`
@@ -85,15 +106,17 @@ yarn add react-native-ux-cam
 npm i react-native-ux-cam
 ```
 
-### iOS with react-native and Cocoapods
+### iOS
 
-Add the following to your Podfile:
+React Native autolinks `RNUxcam` through CocoaPods. If you don't use autolinking, add the following to
+your Podfile (do **not** add `pod 'UXCam'`; `RNUxcam` provides the SDK from the `uxcam-ios` Swift package
+release):
 
 ```ruby
 pod 'RNUxcam', :path => '../node_modules/react-native-ux-cam'
 ```
 
-and edit the minimum version of iOS to be >=10.0
+and set the minimum version of iOS to be >=15.0
 
 Then run:
 

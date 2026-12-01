@@ -5,7 +5,7 @@
 
 Version | Changes
 ------- | ---------- 
-Unreleased | iOS: the UXCam SDK now comes from the Swift Package Manager release (github.com/uxcam/uxcam-ios), downloaded and checksum-verified during `pod install`. You no longer need the CocoaPods trunk pod. <br/> Minimum iOS version is now 15.0. <br/> Opt-in modes `UXCAM_IOS_SDK_SOURCE=spm` and `UXCAM_IOS_SDK_SOURCE=cocoapods`. <br/> `pod install` now prevents a second copy of UXCam from an app-level `pod 'UXCam'` or a UXCam Swift package. See SPM_INSTALL_GUIDE.md.
+7.0.0 | **Breaking:** iOS: the UXCam SDK now comes only from the Swift Package Manager release (github.com/uxcam/uxcam-ios), downloaded and checksum-verified during `pod install` (default), or added as a Swift package with `UXCAM_IOS_SDK_SOURCE=spm`. <br/> **Breaking:** The CocoaPods trunk `UXCam` pod is no longer supported; `UXCAM_IOS_SDK_SOURCE=cocoapods` and an app-level `pod 'UXCam'` now stop `pod install` with an error. 6.0.27 is the last version that uses the CocoaPods pod. <br/> **Breaking:** Minimum iOS version is now 15.0. <br/> Uses iOS SDK 3.12.0. <br/> `pod install` prevents a second copy of UXCam from a UXCam Swift package in the app target. <br/> Upgrading: remove any `pod 'UXCam'` from `ios/Podfile` and run `pod install`. See SPM_INSTALL_GUIDE.md.
 6.0.26  | Updated iOS SDK to 3.12.0 and Android SDK to 3.12.1
 6.0.26  | Updated iOS SDK to 3.11.2 and Android SDK to 3.12.0
 6.0.25  | Updated iOS SDK to 3.11.1 and Android SDK to 3.11.2

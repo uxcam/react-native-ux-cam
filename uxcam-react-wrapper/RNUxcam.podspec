@@ -4,9 +4,9 @@ folly_compiler_flags = '-DFOLLY_NO_CONFIG -DFOLLY_MOBILE=1 -DFOLLY_USE_LIBCPP=1 
 
 # UXCam iOS SDK.
 #
-# The SDK is moving off CocoaPods: new releases ship only as a Swift package from
-# https://github.com/uxcam/uxcam-ios. Keep the version and checksum below equal to
-# that release's Package.swift; scripts/update-ios-sdk.sh <version> updates both.
+# UXCam ships the iOS SDK only as a Swift package from https://github.com/uxcam/uxcam-ios;
+# it is no longer published to CocoaPods trunk. Keep the version and checksum below equal
+# to that release's Package.swift; scripts/update-ios-sdk.sh <version> updates both.
 uxcam_version  = '3.12.0'
 uxcam_checksum = 'b123fd0749866210f69de633272e2ab3a57d24ddf194d9741fe3df45d50c9c93'
 uxcam_spm_url  = 'https://github.com/uxcam/uxcam-ios'
@@ -14,15 +14,21 @@ uxcam_spm_url  = 'https://github.com/uxcam/uxcam-ios'
 # How the SDK gets into the app. Set UXCAM_IOS_SDK_SOURCE when running `pod install`:
 #   binary    (default) Download the XCFramework attached to the uxcam-ios release, which is
 #             the same file the Swift package uses. The pod checks its checksum and links it.
-#             Needs no CocoaPods trunk pod and works with any linkage or React Native version.
+#             Works with any linkage or React Native version.
 #   spm       Add uxcam-ios as a Swift package through React Native's spm_dependency
 #             (React Native 0.75+, best with USE_FRAMEWORKS=dynamic).
-#   cocoapods Old setup: the `UXCam` pod from CocoaPods trunk. Works only while trunk still
-#             has the version pinned above.
+# The CocoaPods trunk `UXCam` pod is not supported from 7.0.0; 6.0.27 is the last version
+# that uses it.
 uxcam_source_env = ENV['UXCAM_IOS_SDK_SOURCE'].to_s.strip.downcase
 uxcam_source     = uxcam_source_env.empty? ? 'binary' : uxcam_source_env
-unless %w[binary spm cocoapods].include?(uxcam_source)
-  raise "[RNUxcam] UXCAM_IOS_SDK_SOURCE must be one of binary, spm or cocoapods (got '#{uxcam_source}')"
+if uxcam_source == 'cocoapods'
+  raise "[RNUxcam] UXCAM_IOS_SDK_SOURCE=cocoapods is no longer supported. react-native-ux-cam " \
+        "#{package['version']} gets UXCam only from the uxcam-ios Swift package release. Unset " \
+        "UXCAM_IOS_SDK_SOURCE (default: binary) or set it to spm. To keep using the CocoaPods " \
+        "`UXCam` pod, stay on react-native-ux-cam@6.0.27"
+end
+unless %w[binary spm].include?(uxcam_source)
+  raise "[RNUxcam] UXCAM_IOS_SDK_SOURCE must be binary or spm (got '#{uxcam_source}')"
 end
 
 # The app must end up with exactly one UXCam framework. Look for other ways the app might
@@ -43,32 +49,23 @@ rescue ::StandardError  # bare StandardError is Pod::StandardError inside a pods
   nil
 end
 
-if uxcam_app_package
-  if uxcam_app_package == 'uxcam-ios-sdk'
-    raise "[RNUxcam] Your Xcode project links the old uxcam-ios-sdk Swift package. react-native-ux-cam " \
-          "already provides UXCam, so remove that package from the app target (native code can still " \
-          "`import UXCam`). If you need it in the app target, replace it with https://github.com/uxcam/uxcam-ios " \
-          "and run pod install with UXCAM_IOS_SDK_SOURCE=spm"
-  elsif uxcam_source != 'spm' || uxcam_app_pod
-    raise "[RNUxcam] Your Xcode project already links the uxcam-ios Swift package, so a second UXCam " \
-          "would be linked. Either remove the package from the app target (react-native-ux-cam provides " \
-          "UXCam, and native code can still `import UXCam`), or run pod install with " \
-          "UXCAM_IOS_SDK_SOURCE=spm so both share one package#{uxcam_app_pod ? ", and remove pod 'UXCam' from the Podfile" : ''}"
-  end
-elsif uxcam_app_pod && uxcam_source != 'cocoapods'
-  unless uxcam_source_env.empty?
-    raise "[RNUxcam] UXCAM_IOS_SDK_SOURCE=#{uxcam_source} adds UXCam, but your Podfile also adds pod 'UXCam'. " \
-          "Remove pod 'UXCam' from the Podfile. react-native-ux-cam provides the SDK"
-  end
-  # Use the app's own pod so only one UXCam is linked, and tell them to move off it.
-  uxcam_source = 'cocoapods'
-  unless $rnuxcam_pod_warning_shown
-    $rnuxcam_pod_warning_shown = true
-    Pod::UI.warn "[RNUxcam] Your Podfile adds pod 'UXCam', so react-native-ux-cam is using that pod " \
-                 "instead of adding its own copy. UXCam is no longer published to CocoaPods trunk " \
-                 "(the last pod is 3.12.0). Remove pod 'UXCam' from the Podfile so react-native-ux-cam " \
-                 "can provide newer SDK versions."
-  end
+if uxcam_app_pod
+  raise "[RNUxcam] Your Podfile adds pod 'UXCam'. react-native-ux-cam #{package['version']} provides " \
+        "UXCam from the uxcam-ios Swift package release and no longer supports the CocoaPods pod, so " \
+        "two copies would be linked. Remove pod 'UXCam' from the Podfile and run pod install again " \
+        "(native code can still `import UXCam`). To keep the pod, stay on react-native-ux-cam@6.0.27"
+end
+
+if uxcam_app_package == 'uxcam-ios-sdk'
+  raise "[RNUxcam] Your Xcode project links the old uxcam-ios-sdk Swift package. react-native-ux-cam " \
+        "already provides UXCam, so remove that package from the app target (native code can still " \
+        "`import UXCam`). If you need it in the app target, replace it with https://github.com/uxcam/uxcam-ios " \
+        "and run pod install with UXCAM_IOS_SDK_SOURCE=spm"
+elsif uxcam_app_package && uxcam_source != 'spm'
+  raise "[RNUxcam] Your Xcode project already links the uxcam-ios Swift package, so a second UXCam " \
+        "would be linked. Either remove the package from the app target (react-native-ux-cam provides " \
+        "UXCam, and native code can still `import UXCam`), or run pod install with " \
+        "UXCAM_IOS_SDK_SOURCE=spm so both share one package"
 end
 
 if uxcam_source == 'spm' && !defined?(spm_dependency)
@@ -134,8 +131,6 @@ Pod::Spec.new do |s|
       requirement: { kind: 'upToNextMinorVersion', minimumVersion: uxcam_version },
       products: ['UXCam']
     )
-  when 'cocoapods'
-    s.dependency 'UXCam', "~> #{uxcam_version}"
   end
 
   if defined? install_modules_dependencies

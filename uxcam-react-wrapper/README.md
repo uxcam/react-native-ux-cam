@@ -12,6 +12,10 @@ The UXCam iOS SDK now ships through Swift Package Manager
 you, so you don't need a `pod 'UXCam'` line. To use a Swift package dependency instead, see the
 [iOS SPM guide](SPM_INSTALL_GUIDE.md).
 
+>From 7.0.0 the CocoaPods `UXCam` pod is no longer supported. **6.0.27 is the last version that uses it**
+(`npm install react-native-ux-cam@6.0.27`). When upgrading, remove any `pod 'UXCam'` line from `ios/Podfile`
+and run `pod install`; see [CocoaPods `UXCam` pod removed](SPM_INSTALL_GUIDE.md#cocoapods-uxcam-pod-removed).
+
 >Starting from 5.3.0, we no longer support project with react native version <0.60.0. Use manual linking for older version to add [UXCam](https://github.com/uxcam/ios-sdk/raw/main/UXCam.xcframework.zip) to your project.
 
 >iOS 15.0 is the lowest supported version, which matches the default minimum for React Native 0.76 and later.
