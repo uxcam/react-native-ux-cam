@@ -1138,13 +1138,16 @@ test('options: with a popup open, the new name is what the popup restores', () =
     assert.deepEqual(bridge.tags(), ['Home', 'Product', 'Promo', 'Product: Shoes']);
 });
 
-test('options: an options event for a new route is handled as a navigation', () => {
+test('options: an options event for an intermediate route is not tagged (tab before its stack mounts)', () => {
+    // Device run: navigating to a tab whose nested stack was never mounted emits 'options' while the tab
+    // route itself is focused, then 'state' once the nested stack's first screen is focused.
     const { clock, bridge, ref } = setup();
     clock.advance(300);
-    ref.state = stack(route('Home'), route('Details'));
-    ref.emit('options'); // emitted before 'state'
-    clock.advance(0);
+    ref.state = stack(route('Home'), route('JsTab', 'tab-k'));
+    ref.emit('options');
+    ref.state = stack(route('Home'), route('JsTab', 'tab-k', stack(route('Catalog'))));
     ref.emit('state');
     clock.advance(1000);
-    assert.deepEqual(bridge.tags(), ['Home', 'Details']);
+    assert.deepEqual(bridge.tags(), ['Home', 'Catalog']);
+    assert.ok(!bridge.rawTags().includes('JsTab'));
 });
