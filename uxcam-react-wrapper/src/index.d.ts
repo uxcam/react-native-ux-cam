@@ -285,11 +285,14 @@ export default class UXCam {
      *  @brief Prevent a short trip to another app causing a break in a session
      *  @param continueSession Set to `true` to continue the current session after a short trip out to another app. Default is `false` - stop the session as soon as the app enters the background.
      *  @param continueSession For android, you can also add time to wait in `milliseconds` before finishing the session.
+     *  @deprecated allowShortBreak is deprecated in the native UXCam iOS and Android SDKs and will be removed in a future release.
      */
     static allowShortBreakForAnotherApp: (continueSession: boolean | number) => void;
 
     /**
-     *  @brief Resume after short break. Only used in android, does nothing on iOS
+     *  @brief Ends a short break started with `allowShortBreakForAnotherApp`.
+     *  Same as calling `allowShortBreakForAnotherApp(false)`. Logs a deprecation warning the first time it is called.
+     *  @deprecated allowShortBreak is deprecated in the native UXCam iOS and Android SDKs and will be removed in a future release.
      */
     static resumeShortBreakForAnotherApp: () => void;
 
