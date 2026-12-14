@@ -101,8 +101,11 @@ RNUxcam.startWithConfiguration(configuration);
 
 # Example apps
 
-A simple Javascript based example app is in the [UXCamReactExample](UXCamReactExample/) folder.  
-A very simple Typescript example is in the [UXCamReactExample-Typescript](UXCamReactExample-Typescript/) folder.
+A simple Javascript based example app (React Native 0.81, CocoaPods) is in the [UXCamReactExample](UXCamReactExample/) folder.  
+A very simple Typescript example (React Native 0.80, CocoaPods) is in the [UXCamReactExample-Typescript](UXCamReactExample-Typescript/) folder.  
+The same Javascript example on React Native 0.89 with Swift Package Manager (the setup 7.0.0 needs) is in the [UXCamReactExample-SPM](UXCamReactExample-SPM/) folder.
+
+The CocoaPods examples stay for checking issues reported against released versions (6.0.x).
 
 For more detailed example using react-navigation, see [UXCam-demo-chat-app](https://github.com/uxcam/UXCam-demo-app)
 
