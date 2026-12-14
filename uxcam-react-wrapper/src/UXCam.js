@@ -1,9 +1,33 @@
 import { Platform, NativeModules, findNodeHandle, NativeEventEmitter } from 'react-native'
+import { createScreenTracking } from './ScreenTracking';
 
 const isTurboModuleEnabled = global.__turboModuleProxy != null;
 const UXCamBridge = isTurboModuleEnabled ? require("./NativeRNUxcam").default : NativeModules.RNUxcam;
 
 const RNUxcam_VerifyEvent_Name = 'UXCam_Verification_Event';
+
+const screenTracking = createScreenTracking({ bridge: UXCamBridge });
+
+// Listens for session verification once automatic tagging is used, so the current screen name can be
+// re-sent when a session starts.
+let sessionListener = null;
+function ensureSessionListener() {
+    if (sessionListener) return;
+    try {
+        sessionListener = new NativeEventEmitter(UXCamBridge).addListener(RNUxcam_VerifyEvent_Name, (event) => {
+            if (event && event.success) screenTracking.onSessionVerified();
+        });
+    } catch (error) {
+        console.warn('[UXCam] Could not listen for session verification', error);
+    }
+}
+
+// Used by useUXCamNavigationTracking; not part of the public API.
+export const nextTrackerOrder = screenTracking.nextTrackerOrder;
+export function startOrderedNavigationTracking(navigationRef, options, order) {
+    ensureSessionListener();
+    return screenTracking.startNavigationTracking(navigationRef, options, order);
+}
 
 // Capture the platform we are running on
 const platform = Platform.OS;
@@ -22,7 +46,7 @@ function occludeView(sensitiveView, hideGestures) {
 export default class UXCam {
     
     static startWithConfiguration(configuration) {
-        UXCamBridge.startWithConfiguration(configuration);
+        UXCamBridge.startWithConfiguration(screenTracking.prepareStartConfiguration(configuration));
     }
 
     static startWithKey(userAppKey) {
@@ -262,7 +286,45 @@ export default class UXCam {
         @parameter screenName Name to apply to the current screen in the session video
     */
     static tagScreenName(screenName) {
+        screenTracking.recordManualTag(screenName);
         UXCamBridge.tagScreenName(screenName);
+    }
+
+    /**
+        Automatically tag screens from a React Navigation (or Expo Router) NavigationContainer ref.
+        Screens tagged manually with `tagScreenName` keep their manual name.
+        Turns off native automatic screen name tagging unless `options.disableNativeAutoTagging` is false.
+
+        @parameter navigationRef Ref from `useNavigationContainerRef()` / `createNavigationContainerRef()`
+        @parameter options Optional `{ nameFormat, screenNameResolver, disableNativeAutoTagging }`
+        @returns A function that stops tracking
+    */
+    static startNavigationTracking(navigationRef, options) {
+        return startOrderedNavigationTracking(navigationRef, options);
+    }
+
+    /**
+        Automatically tag screens from Wix react-native-navigation `componentDidAppear` events.
+
+        @parameter Navigation The `Navigation` object from 'react-native-navigation'
+        @parameter options Optional `{ screenNameResolver, disableNativeAutoTagging }`
+        @returns A function that stops tracking
+    */
+    static startReactNativeNavigationTracking(Navigation, options) {
+        ensureSessionListener();
+        return screenTracking.startReactNativeNavigationTracking(Navigation, options);
+    }
+
+    /**
+        Tag a popup that is not a navigation screen (React Native <Modal>, bottom sheet, overlay) while it
+        is visible. Without this, popups are recorded as part of the screen underneath.
+
+        @parameter popupName Name to show while the popup is open
+        @returns A function to call when the popup closes; it restores the screen name underneath
+    */
+    static tagPopupScreen(popupName) {
+        ensureSessionListener();
+        return screenTracking.startPopup(popupName);
     }
 
     /**

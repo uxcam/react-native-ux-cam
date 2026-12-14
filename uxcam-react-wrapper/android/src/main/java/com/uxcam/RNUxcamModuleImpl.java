@@ -373,6 +373,10 @@ public class RNUxcamModuleImpl {
         UXCam.tagScreenName(screenName);
     }
 
+    public void setAutomaticScreenNameTagging(boolean enable) {
+        UXCam.setAutomaticScreenNameTagging(enable);
+    }
+
     public void logEvent(String event, ReadableMap properties) {
         HashMap<String, Object> convertedProperties = new HashMap<>();
 
