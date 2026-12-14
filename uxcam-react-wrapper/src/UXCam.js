@@ -10,6 +10,8 @@ const platform = Platform.OS;
 const platformIOS = platform === "ios" ? true : false;
 const platformAndroid = platform === "android" ? true : false;
 
+let resumeShortBreakWarned = false;
+
 function occludeView(sensitiveView, hideGestures) {
     if (sensitiveView) {
         const tag = findNodeHandle(sensitiveView);
@@ -215,6 +217,7 @@ export default class UXCam {
      *  By default UXCam will end a session immediately when your app goes into the background. But if you are switching over to another app for authorisation, or some other short action, and want the session to continue when the user comes back to your app then call this method with a value of `true` before switching away to the other app.
      *  UXCam will pause the current session as your app goes into the background and then continue the session when your app resumes. If your app doesn't resume within a couple of minutes the original session will be closed as normal and a new session will start when your app eventually is resumed.
      *  @param duration Set time to wait in `milliseconds` before finishing the session.
+     *  @deprecated allowShortBreak is deprecated in the native UXCam iOS and Android SDKs and will be removed in a future release.
      */
     static allowShortBreakForAnotherApp(duration) {
         if (typeof duration == 'boolean') {
@@ -226,12 +229,15 @@ export default class UXCam {
     }
 
     /**
-     *  @deprecated The SDK resumes the session automatically when the app returns to the foreground.
-     *  Call `allowShortBreakForAnotherApp(false)` when your app becomes active again instead.
-     *  This method now delegates to `allowShortBreakForAnotherApp(false)` and will be removed in a future major version.
+     *  @brief Ends a short break started with `allowShortBreakForAnotherApp`.
+     *  Same as calling `allowShortBreakForAnotherApp(false)`. Logs a deprecation warning the first time it is called.
+     *  @deprecated allowShortBreak is deprecated in the native UXCam iOS and Android SDKs and will be removed in a future release.
      */
     static resumeShortBreakForAnotherApp() {
-        console.warn('[UXCam] resumeShortBreakForAnotherApp() is deprecated and will be removed. The session resumes automatically; call allowShortBreakForAnotherApp(false) when the app becomes active instead.');
+        if (!resumeShortBreakWarned) {
+            resumeShortBreakWarned = true;
+            console.warn('[UXCam] resumeShortBreakForAnotherApp() is deprecated and will be removed in a future release, along with the other allowShortBreak APIs.');
+        }
         UXCam.allowShortBreakForAnotherApp(false);
     }
 

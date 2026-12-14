@@ -16,8 +16,9 @@ For iOS, you will need to `pod update`  as well:
 
 ### Android
 
-The Android SDK is distributed from UXCam's Maven repository. Autolinking normally picks it up, but if your build fails with
-`Could not find com.uxcam:uxcam:<version>` (common with Expo and some Gradle setups) add the repository to your app:
+The Android SDK (`com.uxcam:uxcam`) is published to Maven Central and to UXCam's own Maven repository. Gradle normally resolves it from
+Maven Central, but if your build fails with `Could not find com.uxcam:uxcam:<version>` (for example when a release has not reached
+Maven Central yet, or your Gradle setup restricts repositories) add UXCam's repository to your app:
 
 **Bare React Native** — `android/build.gradle`:
 
