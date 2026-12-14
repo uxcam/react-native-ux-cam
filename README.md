@@ -10,9 +10,47 @@ yarn add react-native-ux-cam
 npm i react-native-ux-cam
 ```
 
-For iOS, you will need to `pod update`  as well:
+On iOS, `react-native-ux-cam` supports **Swift Package Manager only**, like the UXCam iOS SDK
+([uxcam/uxcam-ios](https://github.com/uxcam/uxcam-ios)). It needs **React Native 0.89 or later** in SwiftPM
+mode (the default for new apps) and iOS 15.1 or later. React Native's SwiftPM autolinking adds the module and
+the UXCam SDK; there is no `pod install` step and no `pod 'UXCam'` line. See the
+[iOS SPM guide](uxcam-react-wrapper/SPM_INSTALL_GUIDE.md).
 
-`cd ios && pod update && cd ..`
+### React Native version
+
+From `7.0.0`, `react-native-ux-cam` needs **React Native 0.89 or later** (iOS and Android), with the iOS
+project on SwiftPM. CocoaPods is not supported: `pod install` stops with an error.
+
+| Your app | Use |
+|---|---|
+| React Native 0.89+ with SwiftPM (default for new 0.89 apps) | `react-native-ux-cam` 7.x |
+| React Native 0.89+ still on CocoaPods | Move the iOS project to SwiftPM (steps below), then 7.x. `6.0.27` does not build with React Native 0.89 |
+| React Native 0.88 or earlier | `react-native-ux-cam@6.0.27`, with CocoaPods |
+
+Why 0.89, and what to do about libraries without SwiftPM support: see the
+[iOS SPM guide](uxcam-react-wrapper/SPM_INSTALL_GUIDE.md#which-version-to-use).
+
+### React Native 0.88 and earlier
+
+Use `6.0.27`, the last version for CocoaPods apps (it uses the CocoaPods `UXCam` pod, iOS SDK 3.12.0):
+
+```bash
+npm install react-native-ux-cam@^6.0.27
+cd ios && pod install && cd ..
+```
+
+`^6.0.27` never moves to 7.x. Installing 7.x on React Native 0.88 or earlier fails with an npm `ERESOLVE`
+peer dependency error; don't force it with `--legacy-peer-deps`, as the iOS project would not build.
+
+### Upgrading to 7.0.0
+
+Upgrade React Native and `react-native-ux-cam` together, and move the iOS project to SwiftPM:
+
+1. Upgrade the app to React Native 0.89 or later.
+2. Install 7.x: `npm install react-native-ux-cam@^7.0.0`.
+3. Remove any `pod 'UXCam'` and `pod 'RNUxcam'` lines from `ios/Podfile`.
+4. Set your app's iOS deployment target to 15.1 or later.
+5. Run `npx react-native spm add --deintegrate`, then build the app.
 
 ### Android
 
@@ -43,10 +81,6 @@ allprojects {
   }
 ]
 ```
-
-> Starting from 5.3.0, we no longer support project with react native version <0.60.0. Use manual linking for older version to add [UXCam](https://github.com/uxcam/ios-sdk/raw/main/UXCam.xcframework.zip) to your project.
-
-> iOS 10 is the lowest version supported for recording sessions, which matches the default minimum version for new React Native projects.
 
 ## Usage
 
@@ -97,11 +131,7 @@ RNUxcam.startWithConfiguration(configuration);
 
 ### iOS
 
-To install the Cocoapod:
-`cd iOS && pod update && cd ..`
-
-Then to run the app:
-`react-native run-ios`
+`react-native run-ios` (it syncs the Swift packages, including the UXCam iOS SDK, before it builds)
 
 # Manual Installation
 
@@ -115,21 +145,10 @@ yarn add react-native-ux-cam
 npm i react-native-ux-cam
 ```
 
-### iOS with react-native and Cocoapods
+### iOS
 
-Add the following to your Podfile:
-
-```ruby
-pod 'RNUxcam', :path => '../node_modules/react-native-ux-cam'
-```
-
-and edit the minimum version of iOS to be >=10.0
-
-Then run:
-
-```bash
-pod install
-```
+React Native's SwiftPM autolinking adds `RNUxcam` from its `Package.swift`; there is no manual iOS setup.
+Set the app's minimum iOS version to 15.1 or later, then run `npx react-native spm` (or build the app).
 
 ### Android
 
@@ -171,7 +190,7 @@ RNUxcam.startWithConfiguration(configuration);
 
 1. Create a release branch from `develop` named `release/v<version>`, for example `release/v6.0.18`.
 2. Update Android SDK version on `uxcam-react-wrapper/android/build.gradle`.
-3. Update iOS SDK version on `uxcam-react-wrapper/RNUxcam.podspec`.
+3. Update iOS SDK version on `uxcam-react-wrapper/Package.swift` (`scripts/update-ios-sdk.sh <version>`).
 4. Update plugin version on `uxcam-react-wrapper/package.json`, `uxcam-react-wrapper/android/src/main/java/com/uxcam/RNUxcamModuleImpl.java` and `uxcam-react-wrapper/ios/RNUxcam/RNUxcam.mm`.
 5. Update `uxcam-react-wrapper/CHANGELOG.md`.
 6. Open a PR from `release/v<version>` into `main`; the release-readiness workflow validates npm, Git tag and GitHub Release availability.
