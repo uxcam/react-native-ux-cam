@@ -9,6 +9,54 @@ export interface UXCamOccludedViewProps extends ViewProps {
 
 export const UXCamOccludedView: (props: UXCamOccludedViewProps) => any;
 
+export interface UXCamTrackedRoute {
+    name: string;
+    key: string;
+    params?: object;
+}
+
+export interface UXCamNavigationTrackingOptions {
+    /**
+     * `'expo-router'` names screens by their route pattern (`/settings`, `/product/[id]`)
+     * instead of the leaf route name. Default `'route-name'`.
+     */
+    nameFormat?: 'route-name' | 'expo-router';
+    /** Return a name to rename the screen, `null` to skip it, or `undefined` to use the default name. */
+    screenNameResolver?: (route: UXCamTrackedRoute) => string | null | undefined;
+    /**
+     * Turn off native class-name screen tagging when tracking starts. Default `true`. Overrides
+     * `enableAutomaticScreenNameTagging` in the start configuration; not turned back on when tracking stops.
+     */
+    disableNativeAutoTagging?: boolean;
+}
+
+/** Options for react-native-navigation (Wix) tracking. */
+export type UXCamReactNativeNavigationTrackingOptions = Omit<UXCamNavigationTrackingOptions, 'nameFormat'>;
+
+/**
+ * Screen options read by the tracker. Add them to a screen's `options` (React Navigation) or
+ * `passProps` (react-native-navigation).
+ */
+export interface UXCamScreenOptions {
+    /** Explicit screen name, used instead of the route name. Changing it with `setOptions` re-tags the screen. */
+    uxcamScreenName?: string;
+    /** Do not tag this screen automatically. */
+    uxcamIgnore?: boolean;
+}
+
+/**
+ * Automatically tags screens from a React Navigation / Expo Router NavigationContainer ref.
+ * Screens tagged manually with `UXCam.tagScreenName` keep their manual name.
+ * Options are read when tracking starts; tracking restarts only when `navigationRef` changes.
+ */
+export function useUXCamNavigationTracking(navigationRef: any, options?: UXCamNavigationTrackingOptions): void;
+
+/**
+ * Tags a popup that is not a navigation screen (React Native <Modal>, bottom sheet, overlay) while
+ * `visible` is true; restores the screen name underneath when it closes.
+ */
+export function useUXCamPopupScreen(popupName: string, visible: boolean): void;
+
 export default class UXCam {
     /**
      *  This will start the UXCam system, get the settings configurations from our server and start capturing the data according to the configuration.
@@ -296,4 +344,24 @@ export default class UXCam {
         @parameter screenName Name to apply to the current screen in the session video
     */
     static tagScreenName: (screenName: string) => void;
+
+    /**
+     * Automatically tag screens from a React Navigation / Expo Router NavigationContainer ref.
+     * Screens tagged manually with `tagScreenName` keep their manual name.
+     * @returns A function that stops tracking
+     */
+    static startNavigationTracking: (navigationRef: any, options?: UXCamNavigationTrackingOptions) => () => void;
+
+    /**
+     * Automatically tag screens from Wix react-native-navigation `componentDidAppear` events.
+     * @parameter Navigation The `Navigation` object from 'react-native-navigation'
+     * @returns A function that stops tracking
+     */
+    static startReactNativeNavigationTracking: (Navigation: any, options?: UXCamReactNativeNavigationTrackingOptions) => () => void;
+
+    /**
+     * Tag a popup that is not a navigation screen while it is visible.
+     * @returns A function to call when the popup closes; it restores the screen name underneath
+     */
+    static tagPopupScreen: (popupName: string) => () => void;
 }

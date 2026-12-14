@@ -34,6 +34,7 @@ export interface Spec extends TurboModule {
     resumeScreenRecording: () => void;
 
     tagScreenName: (screenName: string) => void;
+    setAutomaticScreenNameTagging: (enable: boolean) => void;
 
     logEvent: (eventName: string, properties: Object | null) => void;
     setUserIdentity: (userIdentity: string) => void;

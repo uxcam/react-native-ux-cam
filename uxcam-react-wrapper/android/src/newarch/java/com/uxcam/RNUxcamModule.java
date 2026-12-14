@@ -193,6 +193,11 @@ public class RNUxcamModule extends NativeRNUxcamSpec {
     }
 
     @Override
+    public void setAutomaticScreenNameTagging(boolean enable) {
+        this.impl.setAutomaticScreenNameTagging(enable);
+    }
+
+    @Override
     public void logEvent(String event, ReadableMap properties) {
         this.impl.logEvent(event, properties);
     }
