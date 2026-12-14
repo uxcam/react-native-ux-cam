@@ -548,15 +548,13 @@ export function createScreenTracking({
             committer.onNavigation(route.key, () => resolveName(route), route.name);
         });
 
-        // Screen options can change after the screen was tagged (`navigation.setOptions(...)`).
+        // Screen options can change after the screen was tagged (`navigation.setOptions(...)`). Only the
+        // current screen is refreshed: navigations are left to 'state' events, because 'options' also fires
+        // for intermediate routes (a tab whose nested navigator has not mounted yet), which would be tagged.
         const handleOptionsChange = safely(() => {
             if (stopped || !isReady()) return;
             const route = container().getCurrentRoute();
-            if (!route) return;
-            if (route.key !== currentKey) {
-                handleFocusChange();
-                return;
-            }
+            if (!route || route.key !== currentKey) return;
             committer.refresh(route.key, () => resolveName(route));
         });
 
