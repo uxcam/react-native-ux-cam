@@ -22,8 +22,15 @@ const REASSERT_DELAYS_MS = [0, 150, 700];
 const REACT_NAVIGATION_MANUAL_LOOKBACK_MS = 100;
 const WIX_MANUAL_LOOKBACK_MS = 1000;
 
-// Manual names remembered per tracker for revisits; the oldest are forgotten first.
+// Manual names remembered per tracker for revisits; the oldest are forgotten first. Also bounds the
+// route names learned as manually tagged.
 const MAX_MANUAL_NAMES = 200;
+
+// A route name the app has tagged manually before is not tagged automatically on a new visit right
+// away: the app's own tag often lands after an async step (runAfterInteractions, a fetch), and tagging
+// the route name first would record an extra screen on every visit. The route name is used only if no
+// manual tag arrives within this time.
+const MANUAL_TAG_WAIT_MS = 1000;
 
 const GROUP_SEGMENT = /^\(.*\)$/;
 // Expo Router's internal root slot (expo-router 5+), not part of any screen path.
@@ -231,11 +238,13 @@ export function createScreenTracking({
         };
     }
 
-    // Shared commit logic for every navigation library. `onNavigation(key, resolveName)` is called for
-    // each focus change; the tag is decided on the next frame, right after the current commit, so that
-    // the screen's own manual tag, if any, lands first. There is deliberately no longer delay: until the
-    // tag lands the new screen is recorded under the previous name, and screen-scoped occlusion would
-    // not cover it yet.
+    // Shared commit logic for every navigation library. `onNavigation(key, resolveName, routeName)` is
+    // called for each focus change; the tag is decided on the next frame, right after the current
+    // commit, so that the screen's own manual tag, if any, lands first. There is deliberately no longer
+    // delay: until the tag lands the new screen is recorded under the previous name, and screen-scoped
+    // occlusion would not cover it yet. The one exception is a route the app tags itself (see
+    // MANUAL_TAG_WAIT_MS): its manual name is the one occlusion rules and analytics use, so the route
+    // name would only add an extra screen.
     //
     // Manual tags are attributed to a screen key: the focused route at the time of the call when
     // `getCurrentKey` can tell (React Navigation), otherwise by time — a manual tag inside the
@@ -248,45 +257,42 @@ export function createScreenTracking({
         let pending = null;
         let resendTimers = [];
         let currentKey = null;
+        let currentRouteName = null;
+        // The name this tracker tagged for the current screen (to refresh it when screen options change).
+        let committedName = null;
         let lastCommittedAt = -Infinity;
         // A manual tag made just before tracking started (e.g. by the initial screen) still counts.
         let unkeyedManual = lastManualTag;
         const manualNameByKey = new Map();
+        // Route names the app has tagged manually; a new visit waits for the app's tag (MANUAL_TAG_WAIT_MS).
+        const manualRouteNames = new Set();
+        // { key, timer, since } — a new visit to such a route, tagged with its route name if no manual tag comes.
+        let awaitingManual = null;
 
-        function rememberManualName(key, name) {
+        function cancelAwaitingManual() {
+            if (awaitingManual) cancel(awaitingManual.timer);
+            awaitingManual = null;
+        }
+
+        function rememberManualName(key, name, routeName) {
             manualNameByKey.delete(key); // re-insert as the newest
             manualNameByKey.set(key, name);
             if (manualNameByKey.size > MAX_MANUAL_NAMES) {
                 manualNameByKey.delete(manualNameByKey.keys().next().value);
             }
+            if (routeName != null) {
+                manualRouteNames.delete(routeName);
+                manualRouteNames.add(routeName);
+                if (manualRouteNames.size > MAX_MANUAL_NAMES) {
+                    manualRouteNames.delete(manualRouteNames.values().next().value);
+                }
+            }
+            if (awaitingManual && awaitingManual.key === key) cancelAwaitingManual();
         }
 
-        const commit = safely((key, resolveName, navigationTime) => {
-            pending = null;
-            const decision = decide ? decide(key) : 'commit';
-            if (decision === 'skip') return;
-            if (decision === 'delegated') {
-                lastCommittedAt = now();
-                delegate(key);
-                return;
-            }
-            const windowStart = Math.max(lastCommittedAt, navigationTime - manualLookbackMs);
-            lastCommittedAt = now();
-
-            if (unkeyedManual && unkeyedManual.time >= windowStart) {
-                rememberManualName(key, unkeyedManual.name);
-            }
-            unkeyedManual = null;
-
-            let name;
-            if (manualNameByKey.has(key)) {
-                // Usually already sent by the app; tag() skips it then. On revisit it restores the name.
-                name = manualNameByKey.get(key);
-            } else {
-                const resolved = resolveName();
-                name = resolved === NOT_FOCUSED ? null : nonEmptyString(resolved);
-            }
-            if (!name) return;
+        // Tags `name` for the screen `key`, unless a popup the screen opened itself is showing.
+        function tagScreen(key, name, windowStart) {
+            committedName = name;
             // A popup opened by the new screen itself (e.g. in its mount effect) stays tagged; the
             // screen name is what it restores on close.
             const ownPopup = popups.find(popup => popup.time >= windowStart
@@ -299,6 +305,54 @@ export function createScreenTracking({
             resendTimers.forEach(cancel);
             // Only while the same screen is focused and nothing else was tagged since.
             resendTimers = scheduleResends(name, () => key === currentKey);
+        }
+
+        const resolveScreenName = (resolveName) => {
+            const resolved = resolveName();
+            return resolved === NOT_FOCUSED ? null : nonEmptyString(resolved);
+        };
+
+        const commit = safely((key, resolveName, navigationTime, routeName) => {
+            pending = null;
+            const decision = decide ? decide(key) : 'commit';
+            if (decision === 'skip') return;
+            if (decision === 'delegated') {
+                lastCommittedAt = now();
+                delegate(key);
+                return;
+            }
+            const windowStart = Math.max(lastCommittedAt, navigationTime - manualLookbackMs);
+            lastCommittedAt = now();
+
+            if (unkeyedManual && unkeyedManual.time >= windowStart) {
+                rememberManualName(key, unkeyedManual.name, routeName);
+            }
+            unkeyedManual = null;
+
+            if (manualNameByKey.has(key)) {
+                // Usually already sent by the app; tag() skips it then. On revisit it restores the name.
+                tagScreen(key, manualNameByKey.get(key), windowStart);
+                return;
+            }
+            if (routeName != null && manualRouteNames.has(routeName)) {
+                // The app tags this route itself: give its tag time to arrive before using the route name.
+                cancelAwaitingManual();
+                const since = now();
+                awaitingManual = {
+                    key,
+                    since,
+                    timer: schedule(safely(() => {
+                        awaitingManual = null;
+                        if (key !== currentKey || manualNameByKey.has(key)) return;
+                        if (decide && decide(key) !== 'commit') return;
+                        const name = resolveScreenName(resolveName);
+                        if (name) tagScreen(key, name, windowStart);
+                    }), MANUAL_TAG_WAIT_MS),
+                };
+                return;
+            }
+            const name = resolveScreenName(resolveName);
+            if (name) tagScreen(key, name, windowStart);
         });
 
         function cancelPending() {
@@ -318,37 +372,70 @@ export function createScreenTracking({
             onManualTag: safely((name) => {
                 const key = getCurrentKey ? getCurrentKey() : null;
                 if (key == null) {
-                    unkeyedManual = { name, time: now() };
+                    if (awaitingManual) {
+                        // The screen waiting for its own tag got it.
+                        rememberManualName(awaitingManual.key, name, currentRouteName);
+                    } else {
+                        unkeyedManual = { name, time: now() };
+                    }
                 } else if (!decide || decide(key) === 'commit') {
                     // A background nested tree or a route hosting one does not own the tag.
-                    rememberManualName(key, name);
+                    rememberManualName(key, name, key === currentKey ? currentRouteName : null);
                 }
             }),
-            onNavigation(key, resolveName) {
+            onNavigation(key, resolveName, routeName = null) {
                 const navigationTime = now();
                 // The previous screen was really shown, so commit it now instead of dropping it. React
                 // Native timers wait for a native frame, so under a stalled UI thread the next navigation
                 // can arrive before a 0 ms timer fires.
                 if (pending) flushPending();
+                // A screen left while waiting for its own tag keeps the previous name, as without tracking.
+                cancelAwaitingManual();
                 currentKey = key;
+                currentRouteName = routeName;
+                committedName = null;
                 // Resolve again at commit time (screen options may only be set after this event), but
                 // keep the name resolved now for a flushed commit whose route is no longer focused.
                 const resolvedNow = safely(resolveName)();
                 const run = () => commit(key, () => {
                     const live = resolveName();
                     return live === NOT_FOCUSED ? resolvedNow : live;
-                }, navigationTime);
+                }, navigationTime, routeName);
                 // Committing on the next frame (not synchronously) lets react-native-screens start the
                 // native transition first, so iOS links the name to the screen that is appearing.
                 pending = { run, timer: schedule(run, 0) };
             },
-            commitNow(key, resolveName) {
-                currentKey = key;
+            commitNow(key, resolveName, routeName = null) {
                 cancelPending();
-                commit(key, resolveName, now());
+                cancelAwaitingManual();
+                currentKey = key;
+                currentRouteName = routeName;
+                committedName = null;
+                commit(key, resolveName, now(), routeName);
             },
+            // The focused screen's options changed (e.g. `navigation.setOptions({ uxcamScreenName })`
+            // after its data loaded): re-tag it if its automatic name changed.
+            refresh: safely((key, resolveName) => {
+                if (key !== currentKey || pending || awaitingManual || committedName == null) return;
+                if (manualNameByKey.has(key)) return; // manual names win
+                if (decide && decide(key) !== 'commit') return;
+                const name = resolveScreenName(resolveName);
+                if (!name || name === committedName) return;
+                const previousName = committedName;
+                committedName = name;
+                if (lastTaggedName !== previousName) {
+                    // A popup is showing on top: update what it restores to instead.
+                    const base = popups.find(popup => popup.previous === previousName);
+                    if (base) base.previous = name;
+                    return;
+                }
+                tag(name);
+                resendTimers.forEach(cancel);
+                resendTimers = scheduleResends(name, () => key === currentKey);
+            }),
             stop() {
                 cancelPending();
+                cancelAwaitingManual();
                 resendTimers.forEach(cancel);
                 resendTimers = [];
                 committers.delete(committer);
@@ -458,7 +545,19 @@ export function createScreenTracking({
             if (!tree.linked) linkTrees();
             if (route.key === currentKey) return;
             currentKey = route.key;
-            committer.onNavigation(route.key, () => resolveName(route));
+            committer.onNavigation(route.key, () => resolveName(route), route.name);
+        });
+
+        // Screen options can change after the screen was tagged (`navigation.setOptions(...)`).
+        const handleOptionsChange = safely(() => {
+            if (stopped || !isReady()) return;
+            const route = container().getCurrentRoute();
+            if (!route) return;
+            if (route.key !== currentKey) {
+                handleFocusChange();
+                return;
+            }
+            committer.refresh(route.key, () => resolveName(route));
         });
 
         tree.retagCurrent = safely(() => {
@@ -466,7 +565,7 @@ export function createScreenTracking({
             const route = container().getCurrentRoute();
             if (!route) return;
             currentKey = route.key;
-            committer.commitNow(route.key, () => resolveName(route));
+            committer.commitNow(route.key, () => resolveName(route), route.name);
         });
         trees.add(tree);
 
@@ -488,6 +587,7 @@ export function createScreenTracking({
             containerUnsubscribers = [
                 value.addListener('ready', handleFocusChange),
                 value.addListener('state', handleFocusChange),
+                value.addListener('options', handleOptionsChange),
             ];
             handleFocusChange();
         });
@@ -532,7 +632,7 @@ export function createScreenTracking({
             if (event.componentType && event.componentType !== 'Component') return;
             const passProps = event.passProps || {};
             const route = { name: event.componentName, key: event.componentId, params: passProps };
-            committer.onNavigation(event.componentId, () => resolveWith(options, route, passProps));
+            committer.onNavigation(event.componentId, () => resolveWith(options, route, passProps), event.componentName);
         }));
 
         return () => {

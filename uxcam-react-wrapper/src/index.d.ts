@@ -38,7 +38,7 @@ export type UXCamReactNativeNavigationTrackingOptions = Omit<UXCamNavigationTrac
  * `passProps` (react-native-navigation).
  */
 export interface UXCamScreenOptions {
-    /** Explicit screen name, used instead of the route name. */
+    /** Explicit screen name, used instead of the route name. Changing it with `setOptions` re-tags the screen. */
     uxcamScreenName?: string;
     /** Do not tag this screen automatically. */
     uxcamIgnore?: boolean;

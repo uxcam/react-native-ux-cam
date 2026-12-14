@@ -373,7 +373,6 @@ public class RNUxcamModuleImpl {
         UXCam.tagScreenName(screenName);
     }
 
-    @SuppressWarnings("deprecation")
     public void setAutomaticScreenNameTagging(boolean enable) {
         UXCam.setAutomaticScreenNameTagging(enable);
     }
