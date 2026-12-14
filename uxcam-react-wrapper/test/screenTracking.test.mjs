@@ -991,3 +991,160 @@ test('wix: stop removes the listener', () => {
     stop();
     assert.equal(wix.hasListener(), false);
 });
+
+// ---- Routes the app tags itself (late manual tags) ----------------------------
+
+// The app tags the screen itself after an async step (runAfterInteractions, a fetch).
+function lateManualTag(clock, tracking, bridge, name, delay = 350) {
+    clock.advance(delay);
+    tracking.recordManualTag(name);
+    bridge.tagScreenName(name);
+}
+
+test('late manual tag: a new visit to a manually tagged route does not record the route name first', () => {
+    const { clock, bridge, tracking, ref } = setup();
+    clock.advance(300);
+    navigate(ref, stack(route('Home'), route('ProductDetails', 'p1')));
+    lateManualTag(clock, tracking, bridge, 'Product'); // first visit: the route name is all we know
+    clock.advance(1000);
+    navigate(ref, stack(route('Home')));
+    clock.advance(1000);
+    navigate(ref, stack(route('Home'), route('ProductDetails', 'p2'))); // new key, same route
+    lateManualTag(clock, tracking, bridge, 'Product');
+    clock.advance(2000);
+    assert.deepEqual(bridge.tags(), ['Home', 'ProductDetails', 'Product', 'Home', 'Product']);
+});
+
+test('late manual tag: the route name is used when the manual tag does not come', () => {
+    const { clock, bridge, tracking, ref } = setup();
+    clock.advance(300);
+    navigate(ref, stack(route('Home'), route('ProductDetails', 'p1')));
+    lateManualTag(clock, tracking, bridge, 'Product');
+    navigate(ref, stack(route('Home')));
+    clock.advance(1000);
+    navigate(ref, stack(route('Home'), route('ProductDetails', 'p2'))); // this visit tags nothing itself
+    clock.advance(999);
+    assert.equal(bridge.tags().at(-1), 'Home');
+    clock.advance(1);
+    assert.equal(bridge.tags().at(-1), 'ProductDetails');
+});
+
+test('late manual tag: leaving the screen before its tag cancels the fallback', () => {
+    const { clock, bridge, tracking, ref } = setup();
+    clock.advance(300);
+    navigate(ref, stack(route('Home'), route('ProductDetails', 'p1')));
+    lateManualTag(clock, tracking, bridge, 'Product');
+    navigate(ref, stack(route('Home')));
+    clock.advance(1000);
+    navigate(ref, stack(route('Home'), route('ProductDetails', 'p2')));
+    clock.advance(300);
+    navigate(ref, stack(route('Home'), route('ProductDetails', 'p2'), route('Reviews')));
+    clock.advance(2000);
+    assert.deepEqual(bridge.tags(), ['Home', 'ProductDetails', 'Product', 'Home', 'Reviews']);
+});
+
+test('late manual tag: routes the app never tags itself are still tagged on the next frame', () => {
+    const { clock, bridge, tracking, ref } = setup();
+    clock.advance(300);
+    navigate(ref, stack(route('Home'), route('ProductDetails', 'p1')));
+    lateManualTag(clock, tracking, bridge, 'Product');
+    navigate(ref, stack(route('Home'), route('ProductDetails', 'p1'), route('Reviews')));
+    clock.advance(0);
+    assert.equal(bridge.tags().at(-1), 'Reviews');
+});
+
+test('late manual tag: revisiting the same route key restores its manual name at once', () => {
+    const { clock, bridge, tracking, ref } = setup();
+    clock.advance(300);
+    navigate(ref, stack(route('Home'), route('ProductDetails', 'p1')));
+    lateManualTag(clock, tracking, bridge, 'Product');
+    navigate(ref, stack(route('Home'), route('ProductDetails', 'p1'), route('Reviews')));
+    clock.advance(300);
+    navigate(ref, stack(route('Home'), route('ProductDetails', 'p1'))); // goBack
+    clock.advance(0);
+    assert.equal(bridge.tags().at(-1), 'Product');
+});
+
+test('wix: a late manual tag on a revisited component is not preceded by the component name', () => {
+    const { clock, bridge, tracking, wix } = setupWix();
+    wix.appear({ componentId: 'c1', componentName: 'app.Home', componentType: 'Component' });
+    clock.advance(2000);
+    tracking.recordManualTag('Checkout'); // during the push of c2
+    bridge.tagScreenName('Checkout');
+    clock.advance(400);
+    wix.appear({ componentId: 'c2', componentName: 'app.Checkout', componentType: 'Component' });
+    clock.advance(2000);
+    wix.appear({ componentId: 'c1', componentName: 'app.Home', componentType: 'Component' });
+    clock.advance(2000);
+    wix.appear({ componentId: 'c3', componentName: 'app.Checkout', componentType: 'Component' });
+    lateManualTag(clock, tracking, bridge, 'Checkout', 500); // after appear, within the wait
+    clock.advance(2000);
+    assert.deepEqual(bridge.tags(), ['app.Home', 'Checkout', 'app.Home', 'Checkout']);
+    assert.ok(!bridge.rawTags().includes('app.Checkout'));
+});
+
+// ---- Screen options changed after the screen was tagged ----------------------
+
+function setOptions(ref, key, options) {
+    ref.optionsByKey[key] = options;
+    ref.emit('options');
+}
+
+test('options: a uxcamScreenName set after the screen was tagged re-tags it', () => {
+    const { clock, bridge, ref } = setup();
+    clock.advance(300);
+    navigate(ref, stack(route('Home'), route('Product', 'p1')));
+    clock.advance(1000);
+    setOptions(ref, 'p1', { uxcamScreenName: 'Product: Shoes' });
+    clock.advance(1000);
+    assert.deepEqual(bridge.tags(), ['Home', 'Product', 'Product: Shoes']);
+});
+
+test('options: unrelated option changes do not re-tag', () => {
+    const { clock, bridge, ref } = setup();
+    clock.advance(300);
+    navigate(ref, stack(route('Home'), route('Product', 'p1')));
+    clock.advance(1000);
+    const before = bridge.rawTags().length;
+    setOptions(ref, 'p1', { title: 'Shoes' });
+    clock.advance(1000);
+    assert.equal(bridge.rawTags().length, before);
+});
+
+test('options: a manual name still wins over a later uxcamScreenName', () => {
+    const { clock, bridge, tracking, ref } = setup();
+    clock.advance(300);
+    navigate(ref, stack(route('Home'), route('Product', 'p1')));
+    clock.advance(300);
+    tracking.recordManualTag('Manual');
+    bridge.tagScreenName('Manual');
+    setOptions(ref, 'p1', { uxcamScreenName: 'Product: Shoes' });
+    clock.advance(1000);
+    assert.equal(bridge.tags().at(-1), 'Manual');
+});
+
+test('options: with a popup open, the new name is what the popup restores', () => {
+    const { clock, bridge, tracking, ref } = setup();
+    clock.advance(300);
+    navigate(ref, stack(route('Home'), route('Product', 'p1')));
+    clock.advance(1000);
+    const close = tracking.startPopup('Promo');
+    clock.advance(1000);
+    setOptions(ref, 'p1', { uxcamScreenName: 'Product: Shoes' });
+    clock.advance(1000);
+    assert.equal(bridge.tags().at(-1), 'Promo');
+    close();
+    clock.advance(1000);
+    assert.deepEqual(bridge.tags(), ['Home', 'Product', 'Promo', 'Product: Shoes']);
+});
+
+test('options: an options event for a new route is handled as a navigation', () => {
+    const { clock, bridge, ref } = setup();
+    clock.advance(300);
+    ref.state = stack(route('Home'), route('Details'));
+    ref.emit('options'); // emitted before 'state'
+    clock.advance(0);
+    ref.emit('state');
+    clock.advance(1000);
+    assert.deepEqual(bridge.tags(), ['Home', 'Details']);
+});
