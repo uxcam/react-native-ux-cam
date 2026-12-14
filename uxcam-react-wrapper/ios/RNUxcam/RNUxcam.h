@@ -3,7 +3,7 @@
 
 #ifdef RCT_NEW_ARCH_ENABLED
 
-#import "RNUxcamSpec.h"
+#import <RNUxcamSpec/RNUxcamSpec.h>
 @interface RNUxcam: RCTEventEmitter <NativeRNUxcamSpec>
 
 #else

@@ -8,7 +8,7 @@
 
 // Thanks to this guard, we won't import this header when we build for the old architecture.
 #ifdef RCT_NEW_ARCH_ENABLED
-#import "RNUxcamSpec.h"
+#import <RNUxcamSpec/RNUxcamSpec.h>
 #import <React/RCTSurfacePresenterStub.h>
 #endif
 
@@ -34,7 +34,7 @@ static NSString* const RNUxcam_HideGestures = @"hideGestures";
 static NSString* const RNUxcam_OverlayColor = @"color";
 
 static NSString* const RNUxcam_PluginType = @"react-native";
-static NSString* const RNUxcam_PluginVersion = @"6.0.27";
+static NSString* const RNUxcam_PluginVersion = @"7.0.0";
 
 
 #ifdef RCT_NEW_ARCH_ENABLED
@@ -70,8 +70,14 @@ RCT_EXPORT_MODULE();
 - (void)setBridge:(RCTBridge *)bridge
 {
     [super setBridge:bridge];
-    if (bridge.surfacePresenter) {
-        [self setSurfacePresenter:bridge.surfacePresenter];
+    // React Native 0.89 hands modules an RCTBridgeProxy (an NSProxy), which carries the
+    // surface presenter. Check the class with object_getClass so the proxy does not
+    // forward the check.
+    if ([object_getClass(bridge) isSubclassOfClass:[RCTBridgeProxy class]]) {
+        id<RCTSurfacePresenterStub> surfacePresenter = ((RCTBridgeProxy *)bridge).surfacePresenter;
+        if (surfacePresenter) {
+            [self setSurfacePresenter:surfacePresenter];
+        }
     }
 }
 
@@ -489,7 +495,7 @@ RCT_EXPORT_METHOD(optIntoVideoRecording)
     [UXCam optIntoVideoRecordings];
 }
 
-RCT_EXPORT_METHOD(optOutOfVideoRecordings)
+RCT_EXPORT_METHOD(optOutOfVideoRecording)
 {
     [UXCam optOutOfVideoRecordings];
 }

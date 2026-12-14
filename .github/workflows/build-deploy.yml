@@ -80,8 +80,18 @@ jobs:
             exit 1
           fi
 
-          if ! grep -F ':tag => "v#{s.version}"' RNUxcam.podspec >/dev/null; then
-            echo "::error::RNUxcam.podspec must use the v-prefixed Git tag created by this workflow"
+          if [ ! -f Package.swift ]; then
+            echo "::error::Package.swift is required: the iOS module ships only through Swift Package Manager"
+            exit 1
+          fi
+
+          if ! grep -q '^raise "\[RNUxcam\] .*Swift Package Manager only' RNUxcam.podspec; then
+            echo "::error::RNUxcam.podspec must stay the SPM-only stub (autolinking discovery only) that stops pod install"
+            exit 1
+          fi
+
+          if [ "$(node -p "require('./package.json').swiftpmConfig?.name")" != "RNUxcam" ]; then
+            echo "::error::package.json swiftpmConfig.name must be RNUxcam (the Package.swift package name)"
             exit 1
           fi
 
@@ -226,8 +236,18 @@ jobs:
             exit 1
           fi
 
-          if ! grep -F ':tag => "v#{s.version}"' RNUxcam.podspec >/dev/null; then
-            echo "::error::RNUxcam.podspec must use the v-prefixed Git tag created by this workflow"
+          if [ ! -f Package.swift ]; then
+            echo "::error::Package.swift is required: the iOS module ships only through Swift Package Manager"
+            exit 1
+          fi
+
+          if ! grep -q '^raise "\[RNUxcam\] .*Swift Package Manager only' RNUxcam.podspec; then
+            echo "::error::RNUxcam.podspec must stay the SPM-only stub (autolinking discovery only) that stops pod install"
+            exit 1
+          fi
+
+          if [ "$(node -p "require('./package.json').swiftpmConfig?.name")" != "RNUxcam" ]; then
+            echo "::error::package.json swiftpmConfig.name must be RNUxcam (the Package.swift package name)"
             exit 1
           fi
 
