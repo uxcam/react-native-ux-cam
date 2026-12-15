@@ -5,8 +5,8 @@
 
 Version | Changes
 ------- | ---------- 
-7.0.0 | **Breaking:** iOS supports Swift Package Manager only. The package ships a `Package.swift` for React Native SwiftPM autolinking. `RNUxcam.podspec` remains only so autolinking can find the module; it stops `pod install` with an error, so CocoaPods apps cannot use this version. <br/> **Breaking:** Requires React Native 0.89 or later in SwiftPM mode. <br/> **Breaking:** Minimum iOS version is now 15.1 (React Native 0.89's minimum; the UXCam SDK needs 15.0). <br/> Uses iOS SDK 3.13.1, from the `uxcam-ios` Swift package. <br/> iOS: fixed the surface presenter lookup for React Native 0.89, where modules receive an `RCTBridgeProxy`. <br/> iOS: `optOutOfVideoRecording()` now reaches the native module; it was exported as `optOutOfVideoRecordings`, which did not match the TurboModule spec. <br/> 6.0.27 is the last version for CocoaPods apps and the last that uses the CocoaPods `UXCam` pod. <br/> Upgrading: move the app to SwiftPM (`npx react-native spm add --deintegrate`) and remove any `pod 'UXCam'` / `pod 'RNUxcam'` lines. See SPM_INSTALL_GUIDE.md.
-6.0.26  | Updated iOS SDK to 3.12.0 and Android SDK to 3.12.1
+7.0.0 | **Breaking:** iOS is installed through Swift Package Manager only; CocoaPods is no longer supported. <br/> **Breaking:** Requires React Native 0.89+ and iOS 15.1+. <br/> Updated iOS SDK to 3.13.1 and Android SDK to 3.14.0 <br/> iOS: fixed `optOutOfVideoRecording()` and view occlusion on React Native 0.89. <br/> CocoaPods apps should stay on 6.0.27. To upgrade, see [SPM_INSTALL_GUIDE.md](SPM_INSTALL_GUIDE.md).
+6.0.27  | Updated iOS SDK to 3.12.0 and Android SDK to 3.12.1
 6.0.26  | Updated iOS SDK to 3.11.2 and Android SDK to 3.12.0
 6.0.25  | Updated iOS SDK to 3.11.1 and Android SDK to 3.11.2
 6.0.24  | Updated Android SDK to 3.11.0 <br/> Fixed Improved WebView Capture mapping on Android.
