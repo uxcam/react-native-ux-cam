@@ -1,2 +1,10 @@
 ios/UXCam.xcframework/
 ios/UXCam.xcframework.zip
+
+# SwiftPM build output (Package.swift)
+.build/
+.swiftpm/
+Package.resolved
+
+# The UXCam iOS SDK that RNUxcam.podspec downloads and unpacks during pod install
+ios/Frameworks/

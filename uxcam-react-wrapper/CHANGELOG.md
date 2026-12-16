@@ -5,7 +5,8 @@
 
 Version | Changes
 ------- | ---------- 
-6.0.26  | Updated iOS SDK to 3.12.0 and Android SDK to 3.12.1
+6.1.0   | Updated iOS SDK to 3.13.1 and Android SDK to 3.14.0 <br/> iOS installs through CocoaPods or Swift Package Manager: with CocoaPods, `pod install` downloads the UXCam XCFramework from the [uxcam-ios](https://github.com/uxcam/uxcam-ios) GitHub release and checks its checksum; React Native 0.89+ apps in SwiftPM mode use `Package.swift`. No React Native version requirement. <br/> **iOS 15.0 or later is required** (the minimum of the UXCam iOS SDK 3.13). Remove any `pod 'UXCam'` line from the Podfile. <br/> iOS: fixed `optOutOfVideoRecording()`, and the module builds on React Native 0.89. See [IOS_INSTALL_GUIDE.md](IOS_INSTALL_GUIDE.md).
+6.0.27  | Updated iOS SDK to 3.12.0 and Android SDK to 3.12.1
 6.0.26  | Updated iOS SDK to 3.11.2 and Android SDK to 3.12.0
 6.0.25  | Updated iOS SDK to 3.11.1 and Android SDK to 3.11.2
 6.0.24  | Updated Android SDK to 3.11.0 <br/> Fixed Improved WebView Capture mapping on Android.
