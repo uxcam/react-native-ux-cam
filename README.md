@@ -10,9 +10,17 @@ yarn add react-native-ux-cam
 npm i react-native-ux-cam
 ```
 
-For iOS, you will need to `pod update`  as well:
+### iOS
 
-`cd ios && pod update && cd ..`
+`react-native-ux-cam` installs on iOS with CocoaPods or with Swift Package Manager; you don't add UXCam yourself.
+
+- **CocoaPods** (any React Native version): `cd ios && pod install`. It downloads the UXCam iOS SDK from the
+  [uxcam-ios](https://github.com/uxcam/uxcam-ios/releases) GitHub release, checks its checksum and caches it.
+- **Swift Package Manager** (React Native 0.89+ in SwiftPM mode): build the app as usual; Xcode resolves the
+  `uxcam-ios` Swift package.
+
+iOS 15.0 or later is required. When upgrading from 6.0.x, remove any `pod 'UXCam'` line from your Podfile.
+See the [iOS install guide](uxcam-react-wrapper/IOS_INSTALL_GUIDE.md) for builds without access to GitHub and for switching between CocoaPods and SPM.
 
 ### Android
 
@@ -46,7 +54,7 @@ allprojects {
 
 > Starting from 5.3.0, we no longer support project with react native version <0.60.0. Use manual linking for older version to add [UXCam](https://github.com/uxcam/ios-sdk/raw/main/UXCam.xcframework.zip) to your project.
 
-> iOS 10 is the lowest version supported for recording sessions, which matches the default minimum version for new React Native projects.
+> iOS 15.0 is the lowest version supported, the minimum of the UXCam iOS SDK from 3.13.0.
 
 ## Usage
 
@@ -68,7 +76,8 @@ RNUxcam.startWithConfiguration(configuration);
 # Example apps
 
 A simple Javascript based example app is in the [UXCamReactExample](UXCamReactExample/) folder.  
-A very simple Typescript example is in the [UXCamReactExample-Typescript](UXCamReactExample-Typescript/) folder.
+A very simple Typescript example is in the [UXCamReactExample-Typescript](UXCamReactExample-Typescript/) folder.  
+The Javascript example on React Native 0.89 with Swift Package Manager is in the [UXCamReactExample-SPM](UXCamReactExample-SPM/) folder.
 
 For more detailed example using react-navigation, see [UXCam-demo-chat-app](https://github.com/uxcam/UXCam-demo-app)
 
@@ -123,7 +132,7 @@ Add the following to your Podfile:
 pod 'RNUxcam', :path => '../node_modules/react-native-ux-cam'
 ```
 
-and edit the minimum version of iOS to be >=10.0
+and set the minimum version of iOS to 15.0 or later
 
 Then run:
 
@@ -171,7 +180,7 @@ RNUxcam.startWithConfiguration(configuration);
 
 1. Create a release branch from `develop` named `release/v<version>`, for example `release/v6.0.18`.
 2. Update Android SDK version on `uxcam-react-wrapper/android/build.gradle`.
-3. Update iOS SDK version on `uxcam-react-wrapper/RNUxcam.podspec`.
+3. Update iOS SDK version with `uxcam-react-wrapper/scripts/update-ios-sdk.sh <version>`: it sets the version in `uxcam-react-wrapper/Package.swift` and the checksum in `uxcam-react-wrapper/RNUxcam.podspec`.
 4. Update plugin version on `uxcam-react-wrapper/package.json`, `uxcam-react-wrapper/android/src/main/java/com/uxcam/RNUxcamModuleImpl.java` and `uxcam-react-wrapper/ios/RNUxcam/RNUxcam.mm`.
 5. Update `uxcam-react-wrapper/CHANGELOG.md`.
 6. Open a PR from `release/v<version>` into `main`; the release-readiness workflow validates npm, Git tag and GitHub Release availability.

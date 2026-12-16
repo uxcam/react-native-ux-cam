@@ -85,6 +85,41 @@ jobs:
             exit 1
           fi
 
+          # iOS installs through CocoaPods (RNUxcam.podspec) or Swift Package Manager (Package.swift),
+          # and both must get the same UXCam iOS SDK: the podspec reads uxcamVersion from Package.swift
+          # and checks the XCFramework zip it downloads against uxcam_ios_sdk_sha256, which must be
+          # the checksum in that uxcam-ios release's Package.swift.
+          if [ "$(jq -r '.swiftpmConfig.name // empty' package.json)" != "RNUxcam" ]; then
+            echo "::error::package.json swiftpmConfig.name must be RNUxcam (the Package.swift package name)"
+            exit 1
+          fi
+
+          uxcam_ios_version="$(sed -n 's/^let uxcamVersion: Version = "\([^"]*\)"$/\1/p' Package.swift)"
+          podspec_sha256="$(sed -n 's/^uxcam_ios_sdk_sha256 = "\([0-9a-f]*\)"$/\1/p' RNUxcam.podspec)"
+          if [ -z "$uxcam_ios_version" ] || [ -z "$podspec_sha256" ]; then
+            echo "::error::Package.swift must set uxcamVersion, and RNUxcam.podspec uxcam_ios_sdk_sha256"
+            exit 1
+          fi
+
+          release_sha256="$(curl -fsSL "https://raw.githubusercontent.com/uxcam/uxcam-ios/$uxcam_ios_version/Package.swift" \
+            | sed -n 's/^let checksum = "\([0-9a-f]\{64\}\)"$/\1/p')" || release_sha256=""
+          if [ "$podspec_sha256" != "$release_sha256" ]; then
+            echo "::error::RNUxcam.podspec uxcam_ios_sdk_sha256 is not the checksum of uxcam-ios $uxcam_ios_version: run scripts/update-ios-sdk.sh $uxcam_ios_version"
+            exit 1
+          fi
+
+          packed="$(npm pack --dry-run --json --ignore-scripts | jq -r '.[0].files[].path')"
+          for file in Package.swift RNUxcam.podspec ios/uxcam_ios_sdk.rb; do
+            if ! grep -qx "$file" <<<"$packed"; then
+              echo "::error::$file must be in the npm package (package.json files)"
+              exit 1
+            fi
+          done
+          if grep -q '^ios/Frameworks/' <<<"$packed"; then
+            echo "::error::The npm package must not contain ios/Frameworks, which pod install creates"
+            exit 1
+          fi
+
           if npm view "$PACKAGE_NAME@$version" version --silent >/dev/null 2>&1; then
             echo "::error::$PACKAGE_NAME@$version is already published to npm"
             exit 1
@@ -228,6 +263,41 @@ jobs:
 
           if ! grep -F ':tag => "v#{s.version}"' RNUxcam.podspec >/dev/null; then
             echo "::error::RNUxcam.podspec must use the v-prefixed Git tag created by this workflow"
+            exit 1
+          fi
+
+          # iOS installs through CocoaPods (RNUxcam.podspec) or Swift Package Manager (Package.swift),
+          # and both must get the same UXCam iOS SDK: the podspec reads uxcamVersion from Package.swift
+          # and checks the XCFramework zip it downloads against uxcam_ios_sdk_sha256, which must be
+          # the checksum in that uxcam-ios release's Package.swift.
+          if [ "$(jq -r '.swiftpmConfig.name // empty' package.json)" != "RNUxcam" ]; then
+            echo "::error::package.json swiftpmConfig.name must be RNUxcam (the Package.swift package name)"
+            exit 1
+          fi
+
+          uxcam_ios_version="$(sed -n 's/^let uxcamVersion: Version = "\([^"]*\)"$/\1/p' Package.swift)"
+          podspec_sha256="$(sed -n 's/^uxcam_ios_sdk_sha256 = "\([0-9a-f]*\)"$/\1/p' RNUxcam.podspec)"
+          if [ -z "$uxcam_ios_version" ] || [ -z "$podspec_sha256" ]; then
+            echo "::error::Package.swift must set uxcamVersion, and RNUxcam.podspec uxcam_ios_sdk_sha256"
+            exit 1
+          fi
+
+          release_sha256="$(curl -fsSL "https://raw.githubusercontent.com/uxcam/uxcam-ios/$uxcam_ios_version/Package.swift" \
+            | sed -n 's/^let checksum = "\([0-9a-f]\{64\}\)"$/\1/p')" || release_sha256=""
+          if [ "$podspec_sha256" != "$release_sha256" ]; then
+            echo "::error::RNUxcam.podspec uxcam_ios_sdk_sha256 is not the checksum of uxcam-ios $uxcam_ios_version: run scripts/update-ios-sdk.sh $uxcam_ios_version"
+            exit 1
+          fi
+
+          packed="$(npm pack --dry-run --json --ignore-scripts | jq -r '.[0].files[].path')"
+          for file in Package.swift RNUxcam.podspec ios/uxcam_ios_sdk.rb; do
+            if ! grep -qx "$file" <<<"$packed"; then
+              echo "::error::$file must be in the npm package (package.json files)"
+              exit 1
+            fi
+          done
+          if grep -q '^ios/Frameworks/' <<<"$packed"; then
+            echo "::error::The npm package must not contain ios/Frameworks, which pod install creates"
             exit 1
           fi
 
