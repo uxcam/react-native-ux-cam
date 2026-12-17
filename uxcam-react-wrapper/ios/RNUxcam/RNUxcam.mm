@@ -15,6 +15,14 @@
 #import <React/RCTBridgeProxy.h>
 #define RNUXCAM_HAS_BRIDGE_PROXY 1
 #endif
+#else
+#import <React/RCTUIManager.h>
+
+// React Native 0.69 added -[RCTViewRegistry addUIBlock:]. Declaring it here lets this file build on
+// React Native 0.65 to 0.68 too; occludeSensitiveView checks at run time that the method exists.
+@interface RCTViewRegistry (RNUxcamUIBlock)
+- (void)addUIBlock:(void (^)(RCTViewRegistry *viewRegistry))block;
+@end
 #endif
 
 static NSString* const RNUxcam_VerifyEvent_Name = @"UXCam_Verification_Event";
@@ -400,12 +408,24 @@ RCT_EXPORT_METHOD(occludeSensitiveView:(double)tag hideGestures:(BOOL)hideGestur
     [self bindOcclusionForReactTag:reactTag force:YES];
 #else
     RCTExecuteOnUIManagerQueue(^{
-      [self->_viewRegistry_DEPRECATED addUIBlock:^(RCTViewRegistry *viewRegistry) {
-        UIView *view = [viewRegistry viewForReactTag:@(tag)];
-        if (view) {
+      RCTViewRegistry *viewRegistry = self->_viewRegistry_DEPRECATED;
+      if ([viewRegistry respondsToSelector:@selector(addUIBlock:)]) {
+        [viewRegistry addUIBlock:^(RCTViewRegistry *registry) {
+          UIView *view = [registry viewForReactTag:@(tag)];
+          if (view) {
             [self occludeView:view hideGesture:hideGestures];
-        }
-      }];
+          }
+        }];
+      } else {
+        // React Native 0.65 to 0.68: go through the bridge's UIManager, as
+        // -[RCTViewRegistry addUIBlock:] does on 0.69 and later when there is a bridge.
+        [self.bridge.uiManager addUIBlock:^(RCTUIManager *uiManager, __unused NSDictionary<NSNumber *, UIView *> *views) {
+          UIView *view = [uiManager viewForReactTag:@(tag)];
+          if (view) {
+            [self occludeView:view hideGesture:hideGestures];
+          }
+        }];
+      }
     });
 #endif
 }
