@@ -1,14 +1,40 @@
 import { Platform, NativeModules, findNodeHandle, NativeEventEmitter } from 'react-native'
+import { createScreenTracking } from './ScreenTracking';
 
 const isTurboModuleEnabled = global.__turboModuleProxy != null;
 const UXCamBridge = isTurboModuleEnabled ? require("./NativeRNUxcam").default : NativeModules.RNUxcam;
 
 const RNUxcam_VerifyEvent_Name = 'UXCam_Verification_Event';
 
+const screenTracking = createScreenTracking({ bridge: UXCamBridge });
+
+// Listens for session verification once automatic tagging is used, so the current screen name can be
+// re-sent when a session starts.
+let sessionListener = null;
+function ensureSessionListener() {
+    if (sessionListener) return;
+    try {
+        sessionListener = new NativeEventEmitter(UXCamBridge).addListener(RNUxcam_VerifyEvent_Name, (event) => {
+            if (event && event.success) screenTracking.onSessionVerified();
+        });
+    } catch (error) {
+        console.warn('[UXCam] Could not listen for session verification', error);
+    }
+}
+
+// Used by useUXCamNavigationTracking; not part of the public API.
+export const nextTrackerOrder = screenTracking.nextTrackerOrder;
+export function startOrderedNavigationTracking(navigationRef, options, order) {
+    ensureSessionListener();
+    return screenTracking.startNavigationTracking(navigationRef, options, order);
+}
+
 // Capture the platform we are running on
 const platform = Platform.OS;
 const platformIOS = platform === "ios" ? true : false;
 const platformAndroid = platform === "android" ? true : false;
+
+let resumeShortBreakWarned = false;
 
 function occludeView(sensitiveView, hideGestures) {
     if (sensitiveView) {
@@ -22,7 +48,7 @@ function occludeView(sensitiveView, hideGestures) {
 export default class UXCam {
     
     static startWithConfiguration(configuration) {
-        UXCamBridge.startWithConfiguration(configuration);
+        UXCamBridge.startWithConfiguration(screenTracking.prepareStartConfiguration(configuration));
     }
 
     static startWithKey(userAppKey) {
@@ -215,6 +241,7 @@ export default class UXCam {
      *  By default UXCam will end a session immediately when your app goes into the background. But if you are switching over to another app for authorisation, or some other short action, and want the session to continue when the user comes back to your app then call this method with a value of `true` before switching away to the other app.
      *  UXCam will pause the current session as your app goes into the background and then continue the session when your app resumes. If your app doesn't resume within a couple of minutes the original session will be closed as normal and a new session will start when your app eventually is resumed.
      *  @param duration Set time to wait in `milliseconds` before finishing the session.
+     *  @deprecated allowShortBreak is deprecated in the native UXCam iOS and Android SDKs and will be removed in a future release.
      */
     static allowShortBreakForAnotherApp(duration) {
         if (typeof duration == 'boolean') {
@@ -226,10 +253,16 @@ export default class UXCam {
     }
 
     /**
-     *  @brief Resume after short break. Only used in android, does nothing on iOS
+     *  @brief Ends a short break started with `allowShortBreakForAnotherApp`.
+     *  Same as calling `allowShortBreakForAnotherApp(false)`. Logs a deprecation warning the first time it is called.
+     *  @deprecated allowShortBreak is deprecated in the native UXCam iOS and Android SDKs and will be removed in a future release.
      */
     static resumeShortBreakForAnotherApp() {
-        UXCamBridge.resumeShortBreakForAnotherApp();
+        if (!resumeShortBreakWarned) {
+            resumeShortBreakWarned = true;
+            console.warn('[UXCam] resumeShortBreakForAnotherApp() is deprecated and will be removed in a future release, along with the other allowShortBreak APIs.');
+        }
+        UXCam.allowShortBreakForAnotherApp(false);
     }
 
     /**
@@ -262,7 +295,45 @@ export default class UXCam {
         @parameter screenName Name to apply to the current screen in the session video
     */
     static tagScreenName(screenName) {
+        screenTracking.recordManualTag(screenName);
         UXCamBridge.tagScreenName(screenName);
+    }
+
+    /**
+        Automatically tag screens from a React Navigation (or Expo Router) NavigationContainer ref.
+        Screens tagged manually with `tagScreenName` keep their manual name.
+        Turns off native automatic screen name tagging unless `options.disableNativeAutoTagging` is false.
+
+        @parameter navigationRef Ref from `useNavigationContainerRef()` / `createNavigationContainerRef()`
+        @parameter options Optional `{ nameFormat, screenNameResolver, disableNativeAutoTagging }`
+        @returns A function that stops tracking
+    */
+    static startNavigationTracking(navigationRef, options) {
+        return startOrderedNavigationTracking(navigationRef, options);
+    }
+
+    /**
+        Automatically tag screens from Wix react-native-navigation `componentDidAppear` events.
+
+        @parameter Navigation The `Navigation` object from 'react-native-navigation'
+        @parameter options Optional `{ screenNameResolver, disableNativeAutoTagging }`
+        @returns A function that stops tracking
+    */
+    static startReactNativeNavigationTracking(Navigation, options) {
+        ensureSessionListener();
+        return screenTracking.startReactNativeNavigationTracking(Navigation, options);
+    }
+
+    /**
+        Tag a popup that is not a navigation screen (React Native <Modal>, bottom sheet, overlay) while it
+        is visible. Without this, popups are recorded as part of the screen underneath.
+
+        @parameter popupName Name to show while the popup is open
+        @returns A function to call when the popup closes; it restores the screen name underneath
+    */
+    static tagPopupScreen(popupName) {
+        ensureSessionListener();
+        return screenTracking.startPopup(popupName);
     }
 
     /**

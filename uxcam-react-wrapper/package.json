@@ -1,6 +1,6 @@
 {
     "name": "react-native-ux-cam",
-    "version": "6.0.27",
+    "version": "6.1.0",
     "description": "React Native wrapper for uxcam.com.",
     "react-native": "src/index",
     "main": "src/index",
@@ -22,7 +22,9 @@
     "homepage": "https://github.com/uxcam/react-native-ux-cam",
     "files": [
         "CHANGELOG.md",
+        "IOS_INSTALL_GUIDE.md",
         "LICENSE",
+        "Package.swift",
         "README.md",
         "RNUxcam.podspec",
         "android/build.gradle",
@@ -31,9 +33,13 @@
         "android/gradlew",
         "android/gradlew.bat",
         "android/src",
-        "ios",
+        "ios/RNUxcam",
+        "ios/uxcam_ios_sdk.rb",
         "src"
     ],
+    "scripts": {
+        "test": "node --test test/screenTracking.test.mjs"
+    },
     "dependencies": {
         "@babel/runtime": "^7.20.0"
     },
@@ -51,6 +57,8 @@
         "name": "RNUxcamSpec",
         "type": "modules",
         "jsSrcsDir": "src"
+    },
+    "swiftpmConfig": {
+        "name": "RNUxcam"
     }
-            
 }

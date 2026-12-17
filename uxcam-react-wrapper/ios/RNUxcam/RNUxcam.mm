@@ -8,8 +8,13 @@
 
 // Thanks to this guard, we won't import this header when we build for the old architecture.
 #ifdef RCT_NEW_ARCH_ENABLED
-#import "RNUxcamSpec.h"
+#import <objc/runtime.h>
 #import <React/RCTSurfacePresenterStub.h>
+// RCTBridgeProxy exists from React Native 0.74.
+#if __has_include(<React/RCTBridgeProxy.h>)
+#import <React/RCTBridgeProxy.h>
+#define RNUXCAM_HAS_BRIDGE_PROXY 1
+#endif
 #endif
 
 static NSString* const RNUxcam_VerifyEvent_Name = @"UXCam_Verification_Event";
@@ -34,7 +39,7 @@ static NSString* const RNUxcam_HideGestures = @"hideGestures";
 static NSString* const RNUxcam_OverlayColor = @"color";
 
 static NSString* const RNUxcam_PluginType = @"react-native";
-static NSString* const RNUxcam_PluginVersion = @"6.0.27";
+static NSString* const RNUxcam_PluginVersion = @"6.1.0";
 
 
 #ifdef RCT_NEW_ARCH_ENABLED
@@ -70,8 +75,21 @@ RCT_EXPORT_MODULE();
 - (void)setBridge:(RCTBridge *)bridge
 {
     [super setBridge:bridge];
-    if (bridge.surfacePresenter) {
-        [self setSurfacePresenter:bridge.surfacePresenter];
+    id<RCTSurfacePresenterStub> surfacePresenter = nil;
+#ifdef RNUXCAM_HAS_BRIDGE_PROXY
+    // Bridgeless apps hand modules an RCTBridgeProxy (an NSProxy), which carries the surface
+    // presenter. Check the class with object_getClass so the proxy does not forward the check.
+    if ([object_getClass(bridge) isSubclassOfClass:[RCTBridgeProxy class]]) {
+        surfacePresenter = ((RCTBridgeProxy *)bridge).surfacePresenter;
+    } else
+#endif
+    // A bridge-mode app hands modules the RCTBridge. React Native 0.89 no longer declares
+    // surfacePresenter on RCTBridge, so ask at run time instead of calling it directly.
+    if ([bridge respondsToSelector:@selector(surfacePresenter)]) {
+        surfacePresenter = [(id)bridge surfacePresenter];
+    }
+    if (surfacePresenter) {
+        [self setSurfacePresenter:surfacePresenter];
     }
 }
 
@@ -489,7 +507,7 @@ RCT_EXPORT_METHOD(optIntoVideoRecording)
     [UXCam optIntoVideoRecordings];
 }
 
-RCT_EXPORT_METHOD(optOutOfVideoRecordings)
+RCT_EXPORT_METHOD(optOutOfVideoRecording)
 {
     [UXCam optOutOfVideoRecordings];
 }
@@ -596,6 +614,15 @@ RCT_EXPORT_METHOD(resumeScreenRecording)
 RCT_EXPORT_METHOD(tagScreenName:(NSString *)screenName)
 {
     [UXCam tagScreenName:screenName];
+}
+
+RCT_EXPORT_METHOD(setAutomaticScreenNameTagging:(BOOL)enable)
+{
+    UXCamConfiguration *configuration = UXCam.configuration;
+    if (configuration)
+    {
+        configuration.enableAutomaticScreenNameTagging = enable;
+    }
 }
 
 RCT_EXPORT_METHOD(logEvent:(NSString *)eventName properties:(NSDictionary<NSString *, id> * _Nullable)properties)

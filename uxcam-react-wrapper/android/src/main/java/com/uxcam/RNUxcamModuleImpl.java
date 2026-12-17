@@ -51,7 +51,7 @@ public class RNUxcamModuleImpl {
     public static final String HIDE_GESTURES = "hideGestures";
 
     private static final String UXCAM_PLUGIN_TYPE = "react-native";
-    private static final String UXCAM_REACT_PLUGIN_VERSION = "6.0.27";
+    private static final String UXCAM_REACT_PLUGIN_VERSION = "6.1.0";
 
     private final ReactApplicationContext reactContext;
     private final RNUxViewResolver viewResolver;
@@ -371,6 +371,10 @@ public class RNUxcamModuleImpl {
 
     public void tagScreenName(String screenName) {
         UXCam.tagScreenName(screenName);
+    }
+
+    public void setAutomaticScreenNameTagging(boolean enable) {
+        UXCam.setAutomaticScreenNameTagging(enable);
     }
 
     public void logEvent(String event, ReadableMap properties) {

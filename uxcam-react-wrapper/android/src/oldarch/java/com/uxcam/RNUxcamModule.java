@@ -184,6 +184,11 @@ public class RNUxcamModule extends ReactContextBaseJavaModule {
     }
 
     @ReactMethod
+    public void setAutomaticScreenNameTagging(boolean enable) {
+        this.impl.setAutomaticScreenNameTagging(enable);
+    }
+
+    @ReactMethod
     public void logEvent(String event, ReadableMap properties) {
         this.impl.logEvent(event, properties);
     }
