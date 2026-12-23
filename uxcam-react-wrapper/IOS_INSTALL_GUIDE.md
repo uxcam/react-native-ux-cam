@@ -2,7 +2,7 @@
 
 From `6.1.0`, `react-native-ux-cam` installs on iOS with **CocoaPods** or with **Swift Package
 Manager** (SwiftPM), on any React Native version that the package supports. Both install the UXCam
-iOS SDK from the [uxcam-ios](https://github.com/uxcam/uxcam-ios) release, 3.13.1 in this release:
+iOS SDK from the [uxcam-ios](https://github.com/uxcam/uxcam-ios) release, 3.13.2 in this release:
 CocoaPods installs exactly that release, and SwiftPM also accepts later 3.13.x patch releases. You
 don't add UXCam to the app yourself.
 
