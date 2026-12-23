@@ -45,6 +45,7 @@ static NSString* const RNUxcam_BlurName = @"name";
 static NSString* const RNUxcam_BlurRadius = @"blurRadius";
 static NSString* const RNUxcam_HideGestures = @"hideGestures";
 static NSString* const RNUxcam_OverlayColor = @"color";
+static NSString* const RNUxcam_RecognitionLanguages = @"recognitionLanguages";
 
 static NSString* const RNUxcam_PluginType = @"react-native";
 static NSString* const RNUxcam_PluginVersion = @"6.1.0";
@@ -299,6 +300,19 @@ RCT_EXPORT_METHOD(updateConfiguration:(NSDictionary *)config)
         {
             UXCamOccludeAllTextFields *occlude = [[UXCamOccludeAllTextFields alloc] init];
             return occlude;
+        }
+        case UXOcclusionTypeAITextOcclusion:
+        {
+            NSArray<NSString *> *languages = [RCTConvert NSStringArray:json[RNUxcam_RecognitionLanguages]];
+            // Without languages, keep the SDK default (en-US)
+            UXCamAITextOcclusionSetting *aiText = languages.count > 0
+                ? [[UXCamAITextOcclusionSetting alloc] initWithLanguage:languages]
+                : [[UXCamAITextOcclusionSetting alloc] init];
+            NSNumber *hideGestures = [RCTConvert NSNumber:json[RNUxcam_HideGestures]];
+            if (hideGestures) {
+                aiText.hideGestures = hideGestures.boolValue;
+            }
+            return aiText;
         }
         default:
             return nil;

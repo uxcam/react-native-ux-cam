@@ -1,5 +1,5 @@
 import { EmitterSubscription, ViewProps } from "react-native";
-import { Configuration, Occlusion } from "./types";
+import { AITextOcclusion, Configuration, Occlusion, OcclusionType } from "./types";
 
 export * from './types';
 
@@ -8,6 +8,15 @@ export interface UXCamOccludedViewProps extends ViewProps {
 }
 
 export const UXCamOccludedView: (props: UXCamOccludedViewProps) => any;
+
+/** Ready-made {@link AITextOcclusion}, for `occlusions` in the configuration or `applyOcclusion`. */
+export class UXAITextOcclusion implements AITextOcclusion {
+    readonly type: OcclusionType.AITextOcclusion;
+    recognitionLanguages?: string[];
+    hideGestures?: boolean;
+    screens?: string[];
+    excludeMentionedScreens?: boolean;
+}
 
 export interface UXCamTrackedRoute {
     name: string;

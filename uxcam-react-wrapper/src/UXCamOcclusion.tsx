@@ -1,6 +1,6 @@
 import * as React from "react";
 import { ViewProps, requireNativeComponent } from "react-native";
-import { Occlusion, OcclusionType } from "./types";
+import { AITextOcclusion, Occlusion, OcclusionType } from "./types";
 
 export { OcclusionType } from "./types";
 
@@ -51,4 +51,20 @@ export class UXOcclueAllTextFields implements Occlusion {
     constructor() {
         this.type = OcclusionType.OccludeAllTextFields;
     }
+}
+
+/**
+ * Hides the text found on the screen by on-device text recognition.
+ * Android needs the `com.uxcam:uxcam-ai-text-occlusion` dependency in the app.
+ */
+export class UXAITextOcclusion implements AITextOcclusion {
+    readonly type: OcclusionType.AITextOcclusion;
+    constructor() {
+        this.type = OcclusionType.AITextOcclusion;
+    }
+
+    recognitionLanguages?: string[];
+    hideGestures?: boolean;
+    screens?: string[];
+    excludeMentionedScreens?: boolean;
 }

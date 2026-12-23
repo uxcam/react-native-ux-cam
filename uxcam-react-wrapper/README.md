@@ -64,6 +64,35 @@ RNUxcam.optIntoVideoRecording(); // Add this line to enable screen recordings
 RNUxcam.startWithConfiguration(configuration);
 ```
 
+## AI text occlusion
+
+Finds text on the screen with on-device text recognition and hides it in the recording.
+
+```javascript
+import RNUxcam, {UXAITextOcclusion} from 'react-native-ux-cam';
+
+const aiText = new UXAITextOcclusion();
+aiText.recognitionLanguages = ['en-US']; // iOS only, default ['en-US']
+aiText.screens = ['Profile'];            // optional, all screens when omitted
+
+RNUxcam.startWithConfiguration({userAppKey: 'YOUR API KEY', occlusions: [aiText]});
+```
+
+It also works with `RNUxcam.applyOcclusion(aiText)` and `RNUxcam.removeOcclusion(aiText)`. On iOS, `applyOcclusion`
+ignores `screens` and `excludeMentionedScreens` and covers every screen; use `occlusions` in the configuration to limit it to some screens.
+
+**Android** needs one more dependency, in `android/app/build.gradle`. It adds Google ML Kit to the app, so it is not
+included by default. **Without it no text is hidden**; the SDK only logs a warning.
+
+```groovy
+implementation 'com.uxcam:uxcam-ai-text-occlusion:3.14.0' // same version as com.uxcam:uxcam
+```
+
+If Gradle cannot find it, add UXCam's Maven repository as shown in [Android](#android).
+
+Android recognizes Latin and Devanagari text only and ignores `recognitionLanguages`. Text recognition can miss text, so
+use `UXCamOccludedView` or an overlay for content that must never be recorded.
+
 ## Automatic screen tagging
 
 React Native renders every screen inside the same native container, so the native SDKs can only see

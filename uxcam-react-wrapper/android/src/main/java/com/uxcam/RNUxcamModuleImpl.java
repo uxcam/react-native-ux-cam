@@ -20,6 +20,7 @@ import com.facebook.react.bridge.ReadableType;
 import com.facebook.react.bridge.UnexpectedNativeTypeException;
 import com.facebook.react.bridge.WritableMap;
 import com.facebook.react.modules.core.DeviceEventManagerModule;
+import com.uxcam.screenshot.model.UXCamAITextOcclusion;
 import com.uxcam.screenshot.model.UXCamBlur;
 import com.uxcam.screenshot.model.UXCamOverlay;
 import com.uxcam.screenshot.model.UXCamOcclusion;
@@ -163,6 +164,8 @@ public class RNUxcamModuleImpl {
                 return (UXCamOcclusion) getOverlay(occlusionMap);
             case 3:
                 return (UXCamOcclusion) getBlur(occlusionMap);
+            case 5:
+                return (UXCamOcclusion) getAITextOcclusion(occlusionMap);
             default:
                 return null;
         }
@@ -207,6 +210,25 @@ public class RNUxcamModuleImpl {
         if (hideGestures != null)
             blurBuilder.withoutGesture(hideGestures);
         return blurBuilder.build();
+    }
+
+    // Text is only found when the app adds com.uxcam:uxcam-ai-text-occlusion. Its recognizer reads
+    // Latin and Devanagari text whatever language is set, so recognitionLanguages is not used here.
+    private UXCamAITextOcclusion getAITextOcclusion(Map<String, Object> aiTextMap) {
+        // get data
+        List<String> screens = (List<String>) aiTextMap.get(SCREENS);
+        Boolean excludeMentionedScreens = (Boolean) aiTextMap.get(EXCLUDE_MENTIONED_SCREENS);
+        Boolean hideGestures = (Boolean) aiTextMap.get(HIDE_GESTURES);
+
+        // set data
+        UXCamAITextOcclusion.Builder aiTextBuilder = new UXCamAITextOcclusion.Builder();
+        if (screens != null && !screens.isEmpty())
+            aiTextBuilder.screens(screens);
+        if (excludeMentionedScreens != null)
+            aiTextBuilder.excludeMentionedScreens(excludeMentionedScreens);
+        if (hideGestures != null)
+            aiTextBuilder.withoutGesture(hideGestures);
+        return aiTextBuilder.build();
     }
 
     private void sendEvent(ReactApplicationContext reactContext,
