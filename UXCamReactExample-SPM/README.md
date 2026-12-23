@@ -3,7 +3,7 @@
 The [UXCamReactExample](../UXCamReactExample) demo on **React Native 0.89**, with iOS
 dependencies through **Swift Package Manager only** (no CocoaPods). It uses the local
 `react-native-ux-cam` from [`../uxcam-react-wrapper`](../uxcam-react-wrapper)
-(6.1.0, through its `Package.swift`) and the UXCam iOS SDK 3.13.1 from
+(6.1.1, through its `Package.swift`) and the UXCam iOS SDK 3.13.2 from
 [uxcam-ios](https://github.com/uxcam/uxcam-ios).
 
 `UXCamReactExample` and `UXCamReactExample-Typescript` use CocoaPods, the other way

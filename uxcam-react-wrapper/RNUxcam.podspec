@@ -10,7 +10,7 @@ package = JSON.parse(File.read(File.join(__dir__, "package.json")))
 # This is the SHA-256 checksum of that release's UXCam.xcframework.zip: the checksum in
 # uxcam-ios's Package.swift. scripts/update-ios-sdk.sh updates both.
 uxcam_ios_sdk_version = RNUxcamIosSdk.version(__dir__)
-uxcam_ios_sdk_sha256 = "051ce923c8bcbcca3d001763d1f2872ec12d1513bc53442d2344f26efa267500"
+uxcam_ios_sdk_sha256 = "4afd6726c8f3133859f10c8a06f579bf8deb0caaf597c550f0d22fc21787e0e8"
 
 folly_compiler_flags = '-DFOLLY_NO_CONFIG -DFOLLY_MOBILE=1 -DFOLLY_USE_LIBCPP=1 -Wno-comma -Wno-shorten-64-to-32'
 
