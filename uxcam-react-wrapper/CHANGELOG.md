@@ -6,6 +6,7 @@
 Version | Changes
 ------- | ---------- 
 Unreleased | Added AI text occlusion on iOS and Android: `OcclusionType.AITextOcclusion` and `UXAITextOcclusion`. Android apps must add `com.uxcam:uxcam-ai-text-occlusion`. See the [README](README.md#ai-text-occlusion).
+6.1.1   | Updated iOS SDK to 3.13.2 <br/> iOS: fixed screen names, and masks set by screen name, staying on the previous screen after navigation. <br/> iOS: fixed `startNewSession` after a session closes in the background, opt-out handling, and a cleared user identity returning on the next session. <br/> iOS: fixed the build on React Native 0.65 to 0.68 with the old architecture.
 6.1.0   | Updated iOS SDK to 3.13.1 and Android SDK to 3.14.0 <br/> iOS installs through CocoaPods or Swift Package Manager: with CocoaPods, `pod install` downloads the UXCam XCFramework from the [uxcam-ios](https://github.com/uxcam/uxcam-ios) GitHub release and checks its checksum; React Native 0.89+ apps in SwiftPM mode use `Package.swift`. No React Native version requirement. <br/> **iOS 15.0 or later is required** (the minimum of the UXCam iOS SDK 3.13). Remove any `pod 'UXCam'` line from the Podfile. <br/> iOS: fixed `optOutOfVideoRecording()`, and the module builds on React Native 0.89. See [IOS_INSTALL_GUIDE.md](IOS_INSTALL_GUIDE.md).
 6.0.27  | Updated iOS SDK to 3.12.0 and Android SDK to 3.12.1
 6.0.26  | Updated iOS SDK to 3.11.2 and Android SDK to 3.12.0

@@ -14,7 +14,7 @@ import PackageDescription
 // The UXCam iOS SDK release for both install paths: RNUxcam.podspec reads this
 // line. scripts/update-ios-sdk.sh <version> updates it, and the checksum in the
 // podspec.
-let uxcamVersion: Version = "3.13.1"
+let uxcamVersion: Version = "3.13.2"
 
 // CocoaPods defined RCT_NEW_ARCH_ENABLED through install_modules_dependencies;
 // without it the TurboModule code compiles out.

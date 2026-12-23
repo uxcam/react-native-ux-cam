@@ -48,7 +48,7 @@ static NSString* const RNUxcam_OverlayColor = @"color";
 static NSString* const RNUxcam_RecognitionLanguages = @"recognitionLanguages";
 
 static NSString* const RNUxcam_PluginType = @"react-native";
-static NSString* const RNUxcam_PluginVersion = @"6.1.0";
+static NSString* const RNUxcam_PluginVersion = @"6.1.1";
 
 
 #ifdef RCT_NEW_ARCH_ENABLED
